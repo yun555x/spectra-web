@@ -1,0 +1,7 @@
+node_modules/
+.playwright-cli/
+*.log
+.test-out.*
+data/*.json
+!data/*.json.gz
+_tmp_upload.png
