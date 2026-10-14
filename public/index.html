@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spectra-Web · 波谱分析工作台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🧪 Spectra-Web 波谱分析工作台</h1>
+  <p class="subtitle">结构式截图识别 → ChemDraw 文件 → ¹H / ¹³C / 二维谱自动预测</p>
+</header>
+
+<main>
+  <!-- 左栏：结构输入 -->
+  <section class="panel input-panel">
+    <h2>① 结构输入</h2>
+
+    <div class="input-block">
+      <h3>方式一：截屏识别</h3>
+      <div id="dropZone" class="drop-zone" tabindex="0">
+        <p>在文献中截取结构式后，<b>在此按 Ctrl+V 粘贴</b><br>或点击选择图片文件</p>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+        <img id="pastePreview" alt="截图预览" hidden>
+      </div>
+      <p id="recogStatus" class="status"></p>
+    </div>
+
+    <div class="input-block">
+      <h3>方式二：SMILES 输入</h3>
+      <input type="text" id="smilesInput" placeholder="例如 CC(=O)Oc1ccccc1C(=O)O" spellcheck="false">
+      <div class="examples">
+        <span>示例：</span>
+        <button class="example" data-smiles="CC(=O)Oc1ccccc1C(=O)O">阿司匹林</button>
+        <button class="example" data-smiles="CC(=O)Nc1ccc(O)cc1">对乙酰氨基酚</button>
+        <button class="example" data-smiles="CCOC(=O)C">乙酸乙酯</button>
+        <button class="example" data-smiles="OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O">葡萄糖</button>
+      </div>
+    </div>
+
+    <button id="predictBtn" class="primary">② 预测 NMR 谱</button>
+    <div id="structurePreview" class="structure-preview"></div>
+    <p id="formulaLine" class="formula"></p>
+  </section>
+
+  <!-- 右栏：结果 -->
+  <section class="panel result-panel">
+    <div class="result-header">
+      <h2>③ 预测结果</h2>
+      <button id="cdxmlBtn" class="secondary" disabled>⬇ 下载 ChemDraw (.cdxml)</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="h1">¹H 氢谱</button>
+      <button class="tab" data-tab="c13">¹³C 碳谱</button>
+      <button class="tab" data-tab="hsqc">HSQC</button>
+      <button class="tab" data-tab="hmbc">HMBC</button>
+      <button class="tab" data-tab="cosy">COSY</button>
+    </div>
+
+    <div id="emptyHint" class="empty-hint">输入结构后点击「预测 NMR 谱」，此处将显示谱图与归属表</div>
+
+    <div class="tab-page" id="page-h1" hidden>
+      <canvas id="canvas-h1" width="900" height="340"></canvas>
+      <table id="table-h1"></table>
+    </div>
+    <div class="tab-page" id="page-c13" hidden>
+      <canvas id="canvas-c13" width="900" height="340"></canvas>
+      <table id="table-c13"></table>
+    </div>
+    <div class="tab-page" id="page-hsqc" hidden>
+      <p class="note">¹J_CH 一键碳氢直接相关（横轴 ¹H，纵轴 ¹³C）</p>
+      <canvas id="canvas-hsqc" width="900" height="480"></canvas>
+    </div>
+    <div class="tab-page" id="page-hmbc" hidden>
+      <p class="note">²J/³J_CH 远程碳氢相关（横轴 ¹H，纵轴 ¹³C）</p>
+      <canvas id="canvas-hmbc" width="900" height="480"></canvas>
+    </div>
+    <div class="tab-page" id="page-cosy" hidden>
+      <p class="note">³J_HH 氢氢耦合相关（横轴/纵轴均为 ¹H）</p>
+      <canvas id="canvas-cosy" width="900" height="480"></canvas>
+    </div>
+
+    <p class="footnote">预测方法：HOSE 码 + NMRShiftDB2 实验数据库统计；活泼氢（OH/NH/COOH）化学位移受溶剂/浓度影响大，不参与预测。结果供作业归属参考，低置信度信号请结合文献核对。</p>
+  </section>
+</main>
+
+<footer>
+  <span>架构说明见 docs/ARCHITECTURE.md · 数据来源：NMRShiftDB2 / DECIMER / RDKit</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
