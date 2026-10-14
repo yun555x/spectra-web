@@ -25,6 +25,15 @@
         <img id="pastePreview" alt="截图预览" hidden>
       </div>
       <p id="recogStatus" class="status"></p>
+      <details id="recognizerSettings" class="recognizer-settings">
+        <summary>⚙ 识别服务设置（在线版接入自建识别服务）</summary>
+        <p class="hint">填入可公网访问的 DECIMER 服务地址（如内网穿透或云服务器上的 <code>decimer_service.py</code>），保存后即可在本页截屏识别。留空并保存表示清除。</p>
+        <input type="text" id="recognizerUrl" placeholder="https://your-server.example.com/predict" spellcheck="false">
+        <div class="settings-actions">
+          <button id="saveRecognizer" class="secondary">保存并测试连接</button>
+          <span id="recognizerResult" class="status"></span>
+        </div>
+      </details>
     </div>
 
     <div class="input-block">
