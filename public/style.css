@@ -68,6 +68,23 @@ main {
 .status.error { color: var(--conf-low); }
 .status.warn { color: var(--accent-deep); }
 
+.recognizer-settings { margin-top: 10px; font-size: 12px; }
+.recognizer-settings summary { cursor: pointer; color: var(--accent-deep); user-select: none; }
+.recognizer-settings .hint { margin: 8px 0 6px; color: var(--ink-soft); line-height: 1.5; }
+.recognizer-settings code { background: var(--table-head); padding: 0 4px; border-radius: 4px; font-size: 11px; }
+.recognizer-settings input[type="text"] {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  background: #fff;
+  color: var(--ink);
+}
+.recognizer-settings input[type="text"]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.settings-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+
 #smilesInput {
   width: 100%;
   padding: 8px 10px;

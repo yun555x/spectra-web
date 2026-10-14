@@ -1,21 +1,72 @@
 // Spectra-Web 后端服务（可单端口部署：监听 PORT 环境变量，绑定 0.0.0.0）
 // 路由：
-//   GET  /api/health     服务状态与可用的识别通道
-//   POST /api/recognize  截图(base64) -> SMILES（本机 DECIMER 服务 → 可选远程通道 → 降级提示）
-//   POST /api/predict    SMILES -> 1H/13C/2D 预测 + 结构 SVG
-//   POST /api/cdxml      SMILES -> ChemDraw CDXML 文件下载
+//   GET  /api/health                服务状态与各识别通道连通性
+//   GET  /api/settings/recognizer   读取当前识别服务地址
+//   POST /api/settings/recognizer   运行时设置远程识别服务地址（写入 config/recognizer.json 持久化）
+//   POST /api/recognize             截图(base64) -> SMILES（本机服务 → 远程服务 → 降级提示）
+//   POST /api/predict               SMILES -> 1H/13C/2D 预测 + 结构 SVG
+//   POST /api/cdxml                 SMILES -> ChemDraw CDXML 文件下载
 import express from 'express';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { predictNMR } from './src/nmr.js';
 import { smilesToCdxml, smilesToSvg } from './src/cdxml.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.use(express.json({ limit: '20mb' }));
 app.use(express.static('public'));
 
-// 识别通道：本机 DECIMER 微服务（默认）与可选远程通道（如自建服务器上的同一服务）
+// 识别通道一：本机 DECIMER 微服务
 const DECIMER_LOCAL = process.env.DECIMER_URL || 'http://127.0.0.1:5001/predict';
-const DECIMER_REMOTE = process.env.DECIMER_REMOTE_URL || '';
 const HTTP_TIMEOUT = Number(process.env.DECIMER_TIMEOUT_MS || 180000);
+
+// 识别通道二：远程识别服务（自建服务器 / 内网穿透地址），可在页面上随时改，写入 config 持久化
+const CONFIG_DIR = join(__dirname, 'config');
+const CONFIG_FILE = join(CONFIG_DIR, 'recognizer.json');
+
+function readRemoteUrl() {
+  if (process.env.DECIMER_REMOTE_URL) return process.env.DECIMER_REMOTE_URL;
+  try {
+    if (existsSync(CONFIG_FILE)) return JSON.parse(readFileSync(CONFIG_FILE, 'utf8')).url || '';
+  } catch { /* 配置损坏时忽略 */ }
+  return '';
+}
+
+let remoteUrl = readRemoteUrl();
+
+function saveRemoteUrl(url) {
+  try {
+    mkdirSync(CONFIG_DIR, { recursive: true });
+    writeFileSync(CONFIG_FILE, JSON.stringify({ url }, null, 2));
+  } catch (e) {
+    console.warn('识别服务地址保存失败（不影响本次会话）:', e.message);
+  }
+}
+
+function normalizeUrl(u) {
+  const s = String(u || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) throw new Error('地址需以 http:// 或 https:// 开头');
+  return /\/predict\/?$/.test(s) ? s : s.replace(/\/+$/, '') + '/predict';
+}
+
+async function probe(url) {
+  const base = url.replace(/\/predict\/?$/, '');
+  try {
+    const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2500) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+function channels() {
+  // 去重：远程地址与本机地址相同时只保留一个
+  return [...new Set([DECIMER_LOCAL, remoteUrl].filter(Boolean))];
+}
 
 async function callRecognizer(url, image) {
   const r = await fetch(url, {
@@ -30,33 +81,48 @@ async function callRecognizer(url, image) {
   return data;
 }
 
-// ---- 服务状态（含识别通道连通性探测） ----
+// ---- 服务状态 ----
 app.get('/api/health', async (_req, res) => {
-  const channels = [DECIMER_LOCAL, DECIMER_REMOTE].filter(Boolean);
-  const results = await Promise.all(channels.map(async (url) => {
-    const base = url.replace(/\/predict\/?$/, '');
-    try {
-      const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
-      return { url, online: r.ok };
-    } catch {
-      return { url, online: false };
-    }
-  }));
+  const list = channels();
+  const results = await Promise.all(list.map(async (url) => ({ url, online: await probe(url) })));
   res.json({
     status: 'ok',
     recognizers: results,
     recognizeAvailable: results.some((r) => r.online),
-    note: '截屏识别需本机运行 decimer_service.py；未启动时请用 SMILES 输入，其余功能不受影响',
+    note: '截屏识别需可访问的 DECIMER 服务；在线版可在「识别服务设置」中填入自建服务地址',
   });
+});
+
+// ---- 识别服务地址设置 ----
+app.get('/api/settings/recognizer', (_req, res) => {
+  res.json({ url: remoteUrl });
+});
+
+app.post('/api/settings/recognizer', async (req, res) => {
+  try {
+    // 传空字符串表示清除远程通道
+    if (req.body && req.body.url === '') {
+      remoteUrl = '';
+      saveRemoteUrl('');
+      return res.json({ url: '', online: false });
+    }
+    const url = normalizeUrl(req.body && req.body.url);
+    if (!url) return res.status(400).json({ error: '请填写识别服务地址' });
+    remoteUrl = url;
+    saveRemoteUrl(url);
+    res.json({ url, online: await probe(url) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 // ---- 图像识别 ----
 app.post('/api/recognize', async (req, res) => {
   const { image } = req.body || {};
   if (!image) return res.status(400).json({ error: '缺少 image 字段（base64 PNG）' });
-  const channels = [DECIMER_LOCAL, DECIMER_REMOTE].filter(Boolean);
+  const list = channels();
   const errors = [];
-  for (const url of channels) {
+  for (const url of list) {
     try {
       const data = await callRecognizer(url, image);
       return res.json({ smiles: data.smiles, confidence: data.confidence ?? null, source: 'DECIMER' });
@@ -67,7 +133,8 @@ app.post('/api/recognize', async (req, res) => {
   res.status(503).json({
     error: '图像识别服务不可用',
     detail: errors.join('; ') || '未配置识别通道',
-    fallback: '当前部署未连接图像识别服务。请改用 SMILES 输入（可从 ChemDraw「Copy As SMILES」或 PubChem 获取）；如需截屏识别，请在本机运行 npm run start:decimer 后再试。',
+    fallback: '当前未连接图像识别服务。① 可直接用 SMILES 输入；② 本机运行 npm run start:decimer 后可识别；'
+      + '③ 若已有公网识别服务地址，展开下方「识别服务设置」填入地址即可启用截屏识别。',
   });
 });
 
@@ -100,4 +167,5 @@ app.post('/api/cdxml', async (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Spectra-Web 已启动: http://0.0.0.0:${PORT}`);
+  if (remoteUrl) console.log(`远程识别服务: ${remoteUrl}`);
 });

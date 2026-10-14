@@ -67,4 +67,5 @@ def health():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5001)
+    # 默认仅本机可访问；容器/局域网部署时通过环境变量 HOST=0.0.0.0 放开
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5001)))

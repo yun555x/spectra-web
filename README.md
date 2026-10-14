@@ -59,3 +59,22 @@ git push -u origin main
 - 罕见骨架可能查库失败，归属表中「置信度」列为低时请结合文献核对；
 - 二维谱为相关峰位置模拟，不含峰强信息；
 - `nmr-predictor` 的老依赖 `openchemlib-extended` 与新版 `ml-floyd-warshall` 不兼容，已由 `scripts/patch.js` 在 `npm install` 后自动打补丁（见 docs/ARCHITECTURE.md 附录）。
+
+## 在线版接入自建识别服务（可行，已验证接口）
+
+流程：**自建识别服务 → 公网地址 → 填进网站「识别服务设置」**（保存即生效，无需重新部署）。
+
+服务端已支持运行时切换与持久化：`POST /api/settings/recognizer`，配置写入 `config/recognizer.json`；
+识别时按「本机 127.0.0.1:5001 → 远程地址」顺序尝试，任一可用即可自动出谱。
+
+| 方案 | 成本 | 适用场景 | 步骤 |
+|---|---|---|---|
+| **A. 本机 + 内网穿透**（推荐先试） | 免费 | 电脑开机时用，零服务器 | 双击 `start-recognizer-public.cmd`（需先放好 `cloudflared.exe`）→ 复制输出的 `https://xxx.trycloudflare.com` → 填入网站设置 |
+| **B. 云服务器 / NAS（Docker）** | 轻量服务器约 ￥50/月起 | 需要随时可用（含手机、他人使用） | `docker compose -f docker-compose.recognizer.yml up -d` → 把 `http://服务器IP:5001` 填入设置（建议配反向代理 + HTTPS） |
+| **C. 只在本机用全功能版** | 免费 | 你本人在电脑前处理文献 | 直接双击 `start-all.cmd`，无需任何配置 |
+
+**服务器最低配置**：2 核 2 GB 内存、5 GB 磁盘（TensorFlow CPU 推理；模型约 570 MB，首次启动自动下载）。
+建议把 5001 端口经 Nginx/Caddy 加 HTTPS 后再暴露公网。
+
+**安全提醒**：网站上任何人只要知道地址就能改「识别服务设置」，服务端会代理图片到该地址。
+个人使用没问题；若要把链接广泛分享，请在识别服务前面加一层访问口令（Nginx Basic Auth 即可）。

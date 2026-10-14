@@ -1,0 +1,18 @@
+# 在任意支持 Docker 的服务器 / NAS 上一键起识别服务
+#   docker compose -f docker-compose.recognizer.yml up -d
+# 起好后把 http://<服务器地址>:5001/predict 填入网站的「识别服务设置」
+services:
+  recognizer:
+    build:
+      context: .
+      dockerfile: docker/recognizer.Dockerfile
+    image: spectra-recognizer:latest
+    container_name: spectra-recognizer
+    ports:
+      - "5001:5001"
+    restart: unless-stopped
+    volumes:
+      - recognizer-models:/root/.data
+
+volumes:
+  recognizer-models:

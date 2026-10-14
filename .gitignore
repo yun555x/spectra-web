@@ -5,3 +5,4 @@ node_modules/
 data/*.json
 !data/*.json.gz
 _tmp_upload.png
+config/

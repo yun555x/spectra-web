@@ -18,21 +18,57 @@ const COLORS = {
 // ---------- 输入处理 ----------
 
 // 启动时探测识别服务可用性
-(async () => {
+async function refreshRecognizerStatus() {
   const status = $('recogStatus');
   try {
     const r = await fetch('/api/health');
     const h = await r.json();
     if (h.recognizeAvailable) {
+      status.className = 'status';
       status.textContent = '✓ 截屏识别服务已就绪，可直接粘贴结构式截图';
     } else {
       status.className = 'status warn';
-      status.textContent = '提示：当前未连接图像识别服务，请用下方 SMILES 输入；本机运行 npm run start:decimer 后可启用截屏识别';
+      status.textContent = '提示：当前未连接图像识别服务 —— 可用下方 SMILES 输入，或在「识别服务设置」中填入自建识别服务地址；本机运行 npm run start:decimer 也可启用';
     }
   } catch {
     /* 忽略：探测失败不影响主流程 */
   }
+}
+refreshRecognizerStatus();
+
+// 读取/保存远程识别服务地址
+(async () => {
+  try {
+    const r = await fetch('/api/settings/recognizer');
+    const d = await r.json();
+    if (d.url) $('recognizerUrl').value = d.url;
+  } catch { /* 忽略 */ }
 })();
+
+$('saveRecognizer').addEventListener('click', async () => {
+  const result = $('recognizerResult');
+  result.className = 'status';
+  result.textContent = '测试中…';
+  try {
+    const r = await fetch('/api/settings/recognizer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: $('recognizerUrl').value.trim() }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    if (!d.url) {
+      result.textContent = '已清除远程识别地址';
+    } else {
+      result.className = d.online ? 'status' : 'status error';
+      result.textContent = d.online ? '✓ 连接成功，截屏识别已启用' : '✗ 无法连接该地址（请确认服务已启动且可公网访问）';
+    }
+    refreshRecognizerStatus();
+  } catch (e) {
+    result.className = 'status error';
+    result.textContent = '保存失败：' + e.message;
+  }
+});
 
 $('dropZone').addEventListener('click', () => $('fileInput').click());
 $('fileInput').addEventListener('change', (e) => {
