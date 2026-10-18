@@ -9,25 +9,30 @@
 <body>
 <header>
   <h1>🧪 Spectra-Web 波谱分析工作台</h1>
-  <p class="subtitle">结构式截图识别 → ChemDraw 文件 → ¹H / ¹³C / 二维谱自动预测</p>
+  <p class="subtitle">结构式截图 → ChemDraw / NMR 谱图预测 ｜ 谱图图片 → 峰位 → 结构反推</p>
+  <nav class="modes">
+    <button class="mode active" data-mode="forward">① 结构 → 谱图</button>
+    <button class="mode" data-mode="reverse">② 谱图 → 结构</button>
+    <button class="mode" data-mode="about">③ 数据来源与方法</button>
+  </nav>
 </header>
 
-<main>
-  <!-- 左栏：结构输入 -->
+<!-- ===================== 模式一：结构 → 谱图 ===================== -->
+<main id="mode-forward" class="mode-page">
   <section class="panel input-panel">
     <h2>① 结构输入</h2>
 
     <div class="input-block">
-      <h3>方式一：截屏识别</h3>
+      <h3>方式一：结构式截图识别 <span class="badge">推荐</span></h3>
       <div id="dropZone" class="drop-zone" tabindex="0">
-        <p>在文献中截取结构式后，<b>在此按 Ctrl+V 粘贴</b><br>或点击选择图片文件</p>
+        <p>截取文献中的化学结构式后，<b>在此按 Ctrl+V 粘贴</b><br>或点击选择图片文件</p>
         <input type="file" id="fileInput" accept="image/*" hidden>
         <img id="pastePreview" alt="截图预览" hidden>
       </div>
       <p id="recogStatus" class="status"></p>
       <details id="recognizerSettings" class="recognizer-settings">
         <summary>⚙ 识别服务设置（在线版接入自建识别服务）</summary>
-        <p class="hint">填入可公网访问的 DECIMER 服务地址（如内网穿透或云服务器上的 <code>decimer_service.py</code>），保存后即可在本页截屏识别。留空并保存表示清除。</p>
+        <p class="hint">填入可公网访问的 DECIMER 服务地址（内网穿透或云服务器上的 <code>decimer_service.py</code>），保存后本页即可截屏识别。留空并保存表示清除。</p>
         <input type="text" id="recognizerUrl" placeholder="https://your-server.example.com/predict" spellcheck="false">
         <div class="settings-actions">
           <button id="saveRecognizer" class="secondary">保存并测试连接</button>
@@ -37,27 +42,37 @@
     </div>
 
     <div class="input-block">
-      <h3>方式二：SMILES 输入</h3>
+      <h3>方式二：化合物名称 / CAS 号</h3>
+      <div class="inline-input">
+        <input type="text" id="nameInput" placeholder="如 aspirin、naproxen、阿司匹林、50-78-2" spellcheck="false">
+        <button id="nameQuery" class="secondary">查询</button>
+      </div>
+      <p id="nameStatus" class="status"></p>
+    </div>
+
+    <div class="input-block">
+      <h3>方式三：SMILES 输入</h3>
       <input type="text" id="smilesInput" placeholder="例如 CC(=O)Oc1ccccc1C(=O)O" spellcheck="false">
       <div class="examples">
         <span>示例：</span>
         <button class="example" data-smiles="CC(=O)Oc1ccccc1C(=O)O">阿司匹林</button>
         <button class="example" data-smiles="CC(=O)Nc1ccc(O)cc1">对乙酰氨基酚</button>
         <button class="example" data-smiles="CCOC(=O)C">乙酸乙酯</button>
-        <button class="example" data-smiles="OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O">葡萄糖</button>
+        <button class="example" data-smiles="COc1ccc2cc(ccc2c1)C(C)C(O)=O">萘普生</button>
       </div>
     </div>
 
     <button id="predictBtn" class="primary">② 预测 NMR 谱</button>
     <div id="structurePreview" class="structure-preview"></div>
     <p id="formulaLine" class="formula"></p>
+    <button id="cdxmlBtn" class="secondary full" disabled>⬇ 导出 ChemDraw (.cdxml)</button>
+    <p class="hint">CDXML 可直接用 ChemDraw 打开编辑；若需 .cdx，用 ChemDraw 另存即可。</p>
   </section>
 
-  <!-- 右栏：结果 -->
   <section class="panel result-panel">
     <div class="result-header">
       <h2>③ 预测结果</h2>
-      <button id="cdxmlBtn" class="secondary" disabled>⬇ 下载 ChemDraw (.cdxml)</button>
+      <span class="hint">滚轮缩放 · 拖拽平移 · 双击复位 · 悬停看数值 · 点峰表行可定位</span>
     </div>
 
     <div class="tabs">
@@ -66,39 +81,103 @@
       <button class="tab" data-tab="hsqc">HSQC</button>
       <button class="tab" data-tab="hmbc">HMBC</button>
       <button class="tab" data-tab="cosy">COSY</button>
+      <button class="tab" data-tab="assign">归属与溯源</button>
     </div>
 
     <div id="emptyHint" class="empty-hint">输入结构后点击「预测 NMR 谱」，此处将显示谱图与归属表</div>
 
     <div class="tab-page" id="page-h1" hidden>
-      <canvas id="canvas-h1" width="900" height="340"></canvas>
+      <div class="canvas-wrap"><canvas id="canvas-h1"></canvas></div>
       <table id="table-h1"></table>
     </div>
     <div class="tab-page" id="page-c13" hidden>
-      <canvas id="canvas-c13" width="900" height="340"></canvas>
+      <div class="canvas-wrap"><canvas id="canvas-c13"></canvas></div>
       <table id="table-c13"></table>
     </div>
     <div class="tab-page" id="page-hsqc" hidden>
-      <p class="note">¹J_CH 一键碳氢直接相关（横轴 ¹H，纵轴 ¹³C）</p>
-      <canvas id="canvas-hsqc" width="900" height="480"></canvas>
+      <p class="note">¹J<sub>CH</sub> 一键碳氢直接相关（横轴 ¹H，纵轴 ¹³C）</p>
+      <div class="canvas-wrap"><canvas id="canvas-hsqc"></canvas></div>
     </div>
     <div class="tab-page" id="page-hmbc" hidden>
-      <p class="note">²J/³J_CH 远程碳氢相关（横轴 ¹H，纵轴 ¹³C）</p>
-      <canvas id="canvas-hmbc" width="900" height="480"></canvas>
+      <p class="note">²J/³J<sub>CH</sub> 远程碳氢相关（横轴 ¹H，纵轴 ¹³C）</p>
+      <div class="canvas-wrap"><canvas id="canvas-hmbc"></canvas></div>
     </div>
     <div class="tab-page" id="page-cosy" hidden>
-      <p class="note">³J_HH 氢氢耦合相关（横轴/纵轴均为 ¹H）</p>
-      <canvas id="canvas-cosy" width="900" height="480"></canvas>
+      <p class="note">³J<sub>HH</sub> 氢氢耦合相关（横轴 / 纵轴均为 ¹H）</p>
+      <div class="canvas-wrap"><canvas id="canvas-cosy"></canvas></div>
     </div>
+    <div class="tab-page" id="page-assign" hidden>
+      <div id="assignPanel"></div>
+    </div>
+  </section>
+</main>
 
-    <p class="footnote">预测方法：HOSE 码 + NMRShiftDB2 实验数据库统计；活泼氢（OH/NH/COOH）化学位移受溶剂/浓度影响大，不参与预测。结果供作业归属参考，低置信度信号请结合文献核对。</p>
+<!-- ===================== 模式二：谱图 → 结构 ===================== -->
+<main id="mode-reverse" class="mode-page" hidden>
+  <section class="panel input-panel">
+    <h2>① 上传 NMR 谱图</h2>
+    <div id="specDropZone" class="drop-zone" tabindex="0">
+      <p>把 ¹H（或 ¹³C）谱图截图<b>粘贴到此</b>（Ctrl+V）<br>或点击选择图片</p>
+      <input type="file" id="specFileInput" accept="image/*" hidden>
+    </div>
+    <div class="canvas-wrap scroll-x">
+      <canvas id="specCanvas"></canvas>
+    </div>
+    <p id="specStatus" class="status"></p>
+
+    <h2>② 标定化学位移轴</h2>
+    <ol class="steps">
+      <li>点击 <button id="calibBtn" class="secondary small">开始标定</button>，然后在图上<b>依次点击两个已知化学位移的位置</b>（例如 TMS 峰 0.00 与溶剂峰 7.26）。</li>
+      <li>点击后在右侧填入该位置的 ppm 值：</li>
+    </ol>
+    <div class="calib-row">
+      <label>点 A：<input type="number" id="calibA" value="0.00" step="0.01"></label>
+      <label>点 B：<input type="number" id="calibB" value="7.26" step="0.01"></label>
+      <button id="calibClear" class="secondary small">清除标定</button>
+    </div>
+    <p class="hint">两个点即可建立「像素 ↔ ppm」的线性映射。也可跳过标定，直接在右栏手工录入峰位。</p>
+
+    <h2>③ 自动拾峰</h2>
+    <p class="hint" style="margin-bottom:4px">建议先用鼠标在图上<b>拖拽框选谱图主体区域</b>（排除标题、分子式等文字），再拾峰；单击画布可恢复整图。</p>
+    <div class="calib-row">
+      <label>灵敏度：<input type="range" id="pickSens" min="2" max="30" value="8"> <span id="pickSensVal">8%</span></label>
+      <button id="pickBtn" class="primary small">自动拾峰</button>
+      <button id="pickClear" class="secondary small">清空峰</button>
+    </div>
+    <p class="hint">算法：逐列扫描墨迹顶端 → 峰高轮廓 → 阈值分段取极大值（自动屏蔽坐标框线与积分曲线）。积分需人工填写（自动拾峰只能给出峰位）。</p>
+  </section>
+
+  <section class="panel result-panel">
+    <h2>④ 峰列表</h2>
+    <table id="peakTable"></table>
+    <div class="calib-row">
+      <button id="addPeak" class="secondary small">+ 添加一行</button>
+      <label>分子式（可选，显著提升准确率）：<input type="text" id="matchFormula" placeholder="如 C9H8O4" spellcheck="false"></label>
+      <button id="matchBtn" class="primary small">⑤ 匹配结构</button>
+    </div>
+    <p id="matchStatus" class="status"></p>
+    <div id="matchResult"></div>
+    <p class="footnote">
+      本模块是<b>库检索</b>，不是从头解析结构：它把输入的峰位与内置化合物库的 HOSE 预测谱逐一比对后排序。
+      若真实化合物不在库中，排名第一的也必然是错的 —— 匹配结论会明确提示这一点。
+      真正未知物的结构解析仍需结合 MS / IR / 二维谱人工推断。
+    </p>
+  </section>
+</main>
+
+<!-- ===================== 模式三：数据来源与方法 ===================== -->
+<main id="mode-about" class="mode-page" hidden>
+  <section class="panel wide">
+    <h2>数据来源与预测方法（可追溯）</h2>
+    <div id="aboutPanel"></div>
   </section>
 </main>
 
 <footer>
-  <span>架构说明见 docs/ARCHITECTURE.md · 数据来源：NMRShiftDB2 / DECIMER / RDKit</span>
+  <span>架构说明见 docs/ARCHITECTURE.md · 路线对比见 docs/ROADMAP.md · 数据来源：NMRShiftDB2 / DECIMER / RDKit / OpenChemLib</span>
 </footer>
 
+<script src="spectra.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

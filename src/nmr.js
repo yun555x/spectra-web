@@ -17,15 +17,64 @@ function loadDb(name) {
   return JSON.parse(readFileSync(join(dataDir, `${name}.json`), 'utf8'));
 }
 
-predictor.setDb(loadDb('nmrshiftdb2-1h'), 'proton', 'proton');
-predictor.setDb(loadDb('nmrshiftdb2-13c'), 'carbon', 'carbon');
+const DB_META = {
+  proton: { name: 'NMRShiftDB2 (¹H)', file: 'nmrshiftdb2-1h', hoseEntries: 0, spectra: 0, byLevel: {} },
+  carbon: { name: 'NMRShiftDB2 (¹³C)', file: 'nmrshiftdb2-13c', hoseEntries: 0, spectra: 0, byLevel: {} },
+};
+
+/** 统计数据库规模：按 HOSE 层级归档，值为 { mean, std, ncs, min, max } */
+function summarizeDb(db, meta) {
+  let entries = 0, spectra = 0;
+  for (const level of Object.keys(db)) {
+    const bucket = db[level] || {};
+    const n = Object.keys(bucket).length;
+    entries += n;
+    let s = 0;
+    for (const k of Object.keys(bucket)) s += bucket[k].ncs || 0;
+    spectra += s;
+    meta.byLevel[level] = { hoseCodes: n, spectra: s };
+  }
+  meta.hoseEntries = entries;
+  meta.spectra = spectra;
+}
+
+const protonDb = loadDb('nmrshiftdb2-1h');
+const carbonDb = loadDb('nmrshiftdb2-13c');
+predictor.setDb(protonDb, 'proton', 'proton');
+predictor.setDb(carbonDb, 'carbon', 'carbon');
+summarizeDb(protonDb, DB_META.proton);
+summarizeDb(carbonDb, DB_META.carbon);
 
 const MULTIPLET_NAMES = ['s', 'd', 't', 'q', 'quint', 'sext', 'sept'];
 
+/**
+ * 置信度判据（三档）：
+ *   高 —— HOSE 层级 ≥4（匹配到 4 层及以上球壳环境）且实验记录 ≥10 条
+ *   中 —— HOSE 层级 ≥3 且实验记录 ≥3 条
+ *   低 —— 其余（环境罕见 / 样本稀少），需结合文献人工核对
+ */
 function confidence(level, ncs) {
   if (level >= 4 && ncs >= 10) return '高';
   if (level >= 3 && ncs >= 3) return '中';
   return '低';
+}
+
+/** 生成一条信号的可追溯「匹配依据」说明 */
+function evidenceOf(g, nucleus) {
+  const unit = 'ppm';
+  return {
+    method: 'HOSE 码最近邻检索',
+    db: DB_META[nucleus].name,
+    hoseLevel: g.level,          // 匹配上的球壳层数，越大说明化学环境越相似
+    ncs: g.ncs,                  // 命中的实验记录条数
+    std: +(g.std || 0).toFixed(2),
+    observedRange: [g.min, g.max].every((v) => typeof v === 'number')
+      ? [+g.min.toFixed(2), +g.max.toFixed(2)] : null,
+    diaID: g.diaIDs?.[0] || null, // 立体化学感知的原子环境唯一标识，可用于回查数据库
+    text: `HOSE ${g.level} 层匹配 · 命中 ${g.ncs} 条实验记录 · σ=${(g.std || 0).toFixed(2)} ${unit}`
+      + ([g.min, g.max].every((v) => typeof v === 'number')
+        ? ` · 实测分布 ${g.min.toFixed(2)}–${g.max.toFixed(2)} ${unit}` : ''),
+  };
 }
 
 /** 构建邻接表（含显式氢） */
@@ -63,9 +112,10 @@ function bfsDistances(adj, src, maxDepth) {
 /**
  * 完整预测流程
  * @param {string} smiles
+ * @param {object} [opts] { shiftsOnly: true 时跳过二维相关推导（库批量匹配用，快很多） }
  * @returns {Promise<object>} { h1, c13, hsqc, hmbc, cosy, formula }
  */
-export async function predictNMR(smiles) {
+export async function predictNMR(smiles, opts = {}) {
   let mol;
   try {
     mol = OCL.Molecule.fromSmiles(smiles);
@@ -130,28 +180,58 @@ export async function predictNMR(smiles) {
       integral: g.atomIDs.length,
       atomIDs: g.atomIDs,
       parentAtom: parent,
+      labile: parent !== undefined && [7, 8, 16].includes(molFull.getAtomicNo(parent)),
       multiplet,
+      // ↓ 溯源字段
       level: g.level,
       ncs: g.ncs,
       std: +(g.std || 0).toFixed(2),
+      observedRange: [g.min, g.max].every((v) => typeof v === 'number')
+        ? [+g.min.toFixed(2), +g.max.toFixed(2)] : null,
+      diaID: g.diaIDs?.[0] || null,
+      evidence: evidenceOf(g, 'proton'),
       confidence: confidence(g.level, g.ncs),
     };
   }).sort((a, b) => b.delta - a.delta);
 
-  const c13Groups = groupByDiaID(carbonRaw).map((g) => ({
-    delta: +g.delta.toFixed(1),
-    atomIDs: g.atomIDs,
-    level: g.level,
-    ncs: g.ncs,
-    std: +(g.std || 0).toFixed(1),
-    confidence: confidence(g.level, g.ncs),
-  })).sort((a, b) => b.delta - a.delta);
+  const c13Groups = groupByDiaID(carbonRaw).map((g) => {
+    // 碳类型：按连接的氢数区分（用于 APT 式显示与归属）
+    let cType = 'C';
+    if (g.atomIDs.length && g.atomIDs[0] < nAtoms && molFull.getAtomicNo(g.atomIDs[0]) === 6) {
+      const c0 = g.atomIDs[0];
+      const nbH = adj[c0].filter((n) => isH(n)).length;
+      cType = nbH === 0 ? 'C' : nbH === 1 ? 'CH' : nbH === 2 ? 'CH2' : nbH === 3 ? 'CH3' : 'C';
+    }
+    return {
+      delta: +g.delta.toFixed(1),
+      atomIDs: g.atomIDs,
+      cType,
+      // ↓ 溯源字段
+      level: g.level,
+      ncs: g.ncs,
+      std: +(g.std || 0).toFixed(1),
+      observedRange: [g.min, g.max].every((v) => typeof v === 'number')
+        ? [+g.min.toFixed(1), +g.max.toFixed(1)] : null,
+      diaID: g.diaIDs?.[0] || null,
+      evidence: evidenceOf(g, 'carbon'),
+      confidence: confidence(g.level, g.ncs),
+    };
+  }).sort((a, b) => b.delta - a.delta);
 
   // 原子索引 -> 化学位移映射
   const hDelta = new Map();
   for (const g of h1Groups) for (const a of g.atomIDs) hDelta.set(a, g.delta);
   const cDelta = new Map();
   for (const g of c13Groups) for (const a of g.atomIDs) cDelta.set(a, g.delta);
+
+  // 轻量模式：库批量匹配只需位移表，跳过二维相关推导
+  if (opts.shiftsOnly) {
+    return {
+      smiles, formula, atomCount: nAtoms,
+      h1: h1Groups, c13: c13Groups, hsqc: [], hmbc: [], cosy: [],
+      meta: { shiftsOnly: true },
+    };
+  }
 
   // ---- HSQC：一键 C-H 相关 ----
   const hsqc = [];
@@ -194,6 +274,13 @@ export async function predictNMR(smiles) {
     }
   }
 
+  const stats = (arr) => ({
+    count: arr.length,
+    high: arr.filter((s) => s.confidence === '高').length,
+    mid: arr.filter((s) => s.confidence === '中').length,
+    low: arr.filter((s) => s.confidence === '低').length,
+  });
+
   return {
     smiles,
     formula,
@@ -203,5 +290,26 @@ export async function predictNMR(smiles) {
     hsqc,
     hmbc,
     cosy,
+    // ↓ 数据来源与匹配依据（可追溯性）
+    meta: {
+      method: 'HOSE (Hierarchically Ordered Spherical description of Environment) 码最近邻检索，按球壳层级由外向内逐级回退',
+      databases: [
+        {
+          nucleus: '¹H', name: DB_META.proton.name, file: DB_META.proton.file,
+          hoseEntries: DB_META.proton.hoseEntries, spectra: DB_META.proton.spectra,
+          byLevel: DB_META.proton.byLevel,
+        },
+        {
+          nucleus: '¹³C', name: DB_META.carbon.name, file: DB_META.carbon.file,
+          hoseEntries: DB_META.carbon.hoseEntries, spectra: DB_META.carbon.spectra,
+          byLevel: DB_META.carbon.byLevel,
+        },
+      ],
+      citation: 'NMRShiftDB2 — Steinbeck C. et al., J. Chem. Inf. Model. (https://nmrshiftdb.nmr.uni-koeln.de)；HOSE 方法 — Bremser W., Anal. Chim. Acta 1978',
+      confidenceRule: '高：HOSE≥4 层且实验记录≥10；中：HOSE≥3 层且记录≥3；低：其余，需人工核对',
+      twoDRule: 'HSQC = ¹J_CH（BFS 键距 1）；HMBC = ²J/³J_CH（键距 2–3）；COSY = ³J_HH（键距 3）；均由分子连接表拓扑推导，非数据库查表',
+      confidenceSummary: { h1: stats(h1Groups), c13: stats(c13Groups) },
+      predictedAt: new Date().toISOString(),
+    },
   };
 }

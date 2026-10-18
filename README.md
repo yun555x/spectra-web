@@ -1,6 +1,13 @@
 # Spectra-Web 波谱分析工作台
 
-结构式截图识别 → ChemDraw (CDXML) 文件 → ¹H / ¹³C / HSQC / HMBC / COSY 自动预测。
+结构式截图识别 → ChemDraw (CDXML) 文件 → ¹H / ¹³C / HSQC / HMBC / COSY 自动预测；
+**谱图图片 → 峰位 → 结构反推**（库匹配）。
+
+## 三大模块
+
+1. **结构 → 谱图**：截屏识别（DECIMER）/ 名称 CAS 查询 / SMILES 三种输入 → HOSE 码预测 ¹H ¹³C + 拓扑推导二维谱；专业渲染（缩放、悬停读数、峰表联动）；每条信号给出 HOSE 层数、命中记录数、σ、实测分布与置信度（见页面「数据来源与方法」）。
+2. **谱图 → 结构**：上传 NMR 谱图 → 两点标定坐标轴 → 自动拾峰（连通域分析，自动剔除文字标注）→ 与内置 96 个常见化合物逐一比对 → Top-6 候选 + 逐峰偏差表；可填分子式大幅提升准确率。**注意这是库检索，化合物不在库内时排名第一也必然是错的。**
+3. **数据来源与方法**：NMRShiftDB2（¹H 47,247 条 HOSE 码 / ¹³C 309,334 条）、DECIMER、RDKit；页面内有完整方法说明与引用。
 
 ## 三种使用方式
 
@@ -50,7 +57,7 @@ git push -u origin main
 | ¹H/¹³C 预测    | HOSE 码查库（cheminfo/nmr-predictor）      | NMRShiftDB2 实验谱库 |
 | 二维谱          | 分子连接表推导 ¹J/²³J 相关                     | 与一维预测自洽          |
 
-详细架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。NMR 数据库以 gzip 形式存放于 `data/`（约 10 MB，启动时解压加载）。
+详细架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，交付路线对比（网站 vs APP 安装包）见 [docs/ROADMAP.md](docs/ROADMAP.md)。NMR 数据库以 gzip 形式存放于 `data/`（约 10 MB，启动时解压加载）。
 
 ## 已知限制
 

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { predictNMR } from './src/nmr.js';
 import { smilesToCdxml, smilesToSvg } from './src/cdxml.js';
+import { buildLibraryCache, matchSpectrum, LIBRARY_SIZE } from './src/spectraMatch.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -89,6 +90,7 @@ app.get('/api/health', async (_req, res) => {
     status: 'ok',
     recognizers: results,
     recognizeAvailable: results.some((r) => r.online),
+    librarySize: LIBRARY_SIZE,
     note: '截屏识别需可访问的 DECIMER 服务；在线版可在「识别服务设置」中填入自建服务地址',
   });
 });
@@ -138,6 +140,68 @@ app.post('/api/recognize', async (req, res) => {
   });
 });
 
+// ---- 化合物名称 -> SMILES（名称/CAS 号/IUPAC 名） ----
+// 中文常用名映射（CACTUS/PubChem 只认英文名）
+const CN_NAME_MAP = {
+  阿司匹林: 'aspirin', 乙酰水杨酸: 'acetylsalicylic acid',
+  对乙酰氨基酚: 'paracetamol', 扑热息痛: 'paracetamol', 布洛芬: 'ibuprofen',
+  萘普生: 'naproxen', 咖啡因: 'caffeine', 葡萄糖: 'glucose', 果糖: 'fructose',
+  蔗糖: 'sucrose', 乙醇: 'ethanol', 甲醇: 'methanol', 乙酸乙酯: 'ethyl acetate',
+  苯甲酸: 'benzoic acid', 水杨酸: 'salicylic acid', 肉桂酸: 'cinnamic acid',
+  烟酸: 'nicotinic acid', 苯酚: 'phenol', 苯胺: 'aniline', 甲苯: 'toluene',
+  联苯: 'biphenyl', 蒽: 'anthracene', 萘: 'naphthalene', 甘氨酸: 'glycine',
+  丙氨酸: 'alanine', 柠檬酸: 'citric acid', 抗坏血酸: 'ascorbic acid',
+  维生素C: 'ascorbic acid', 胆固醇: 'cholesterol', 尿素: 'urea',
+  阿莫西林: 'amoxicillin', 青霉素: 'penicillin G', 奥美拉唑: 'omeprazole',
+  二甲双胍: 'metformin', 布洛芬钠: 'ibuprofen sodium', 樟脑: 'camphor',
+};
+
+const OCL_MODULE = await import('openchemlib');
+
+function isValidSmiles(s) {
+  try {
+    const m = OCL_MODULE.default.Molecule.fromSmiles(s);
+    return m && m.getAllAtoms() > 0;
+  } catch {
+    return false;
+  }
+}
+
+app.post('/api/name2smiles', async (req, res) => {
+  const raw = String((req.body && req.body.name) || '').trim();
+  if (!raw) return res.status(400).json({ error: '请输入化合物名称（英文名 / 中文常用名 / CAS 号）' });
+  const query = CN_NAME_MAP[raw.replace(/\s+/g, '')] || raw;
+
+  // 1) PubChem（名称最全，部分网络不可达时快速跳过）
+  try {
+    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(query)}/property/CanonicalSMILES/JSON`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const d = await r.json();
+      const s = d?.PropertyTable?.Properties?.[0]?.CanonicalSMILES || d?.PropertyTable?.Properties?.[0]?.SMILES;
+      if (s && isValidSmiles(s)) return res.json({ smiles: s, source: 'PubChem', query });
+    }
+  } catch { /* 换下一个来源 */ }
+
+  // 2) CACTUS（支持名称 / CAS 号 / IUPAC 名 / InChI）
+  try {
+    const r = await fetch(`https://cactus.nci.nih.gov/chemical/structure/${encodeURIComponent(query)}/smiles`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const t = (await r.text()).trim().split('\n')[0];
+      if (t && !t.startsWith('<') && t.length < 1000 && isValidSmiles(t)) {
+        return res.json({ smiles: t, source: 'CACTUS', query });
+      }
+    }
+  } catch { /* 结束 */ }
+
+  res.status(404).json({
+    error: `未找到「${raw}」对应的结构`,
+    hint: '可尝试：英文名（aspirin）、IUPAC 名（2-methoxynaphthalene）、CAS 号（50-78-2），或直接输入 SMILES',
+  });
+});
+
 // ---- NMR 预测 ----
 app.post('/api/predict', async (req, res) => {
   const { smiles } = req.body || {};
@@ -145,6 +209,48 @@ app.post('/api/predict', async (req, res) => {
   try {
     const [result, svg] = await Promise.all([predictNMR(smiles.trim()), smilesToSvg(smiles.trim())]);
     res.json({ ...result, svg });
+  } catch (e) {
+    res.status(422).json({ error: e.message });
+  }
+});
+
+// ---- 谱图 -> 结构反推（化合物库比对） ----
+// GET  /api/library/list           列出库中化合物（供对照/自查）
+// POST /api/library/rebuild        重建预测缓存（修改 library.js 后调用）
+// POST /api/library/match          观测峰列表 -> Top-N 候选结构
+
+app.get('/api/library/list', async (_req, res) => {
+  try {
+    const lib = await buildLibraryCache();
+    res.json({
+      count: lib.count,
+      builtAt: lib.builtAt,
+      items: lib.items.map((i) => ({ name: i.name, cn: i.cn, smiles: i.smiles, formula: i.formula })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/library/rebuild', async (_req, res) => {
+  try {
+    const lib = await buildLibraryCache(true);
+    res.json({ count: lib.count, builtAt: lib.builtAt });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/library/match', async (req, res) => {
+  const { h1, c13, formula, topN } = req.body || {};
+  try {
+    const r = await matchSpectrum(h1 || [], c13 || [], Math.min(Number(topN) || 8, 20), String(formula || ''));
+    // 候选结构附 SVG 预览
+    const svgs = await Promise.all(r.candidates.map(async (c) => {
+      try { return await smilesToSvg(c.smiles); } catch { return ''; }
+    }));
+    r.candidates.forEach((c, i) => { c.svg = svgs[i]; });
+    res.json(r);
   } catch (e) {
     res.status(422).json({ error: e.message });
   }
@@ -168,4 +274,7 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Spectra-Web 已启动: http://0.0.0.0:${PORT}`);
   if (remoteUrl) console.log(`远程识别服务: ${remoteUrl}`);
+  // 后台预热「谱图→结构」化合物库预测缓存（首次匹配即可秒出）
+  buildLibraryCache().then((lib) => console.log(`[library] 预测缓存就绪：${lib.count} 个化合物`))
+    .catch((e) => console.warn('[library] 预热失败:', e.message));
 });
