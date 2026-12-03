@@ -119,10 +119,40 @@ app.post('/api/settings/recognizer', async (req, res) => {
 });
 
 // ---- 图像识别 ----
+// 允许前端指定一次性的识别服务地址（云端共享列表里的地址）：服务端代为转发，
+// 这样即使对方的服务没有开 CORS、或浏览器被跨域策略拦住，也能识别成功。
+// 只接受公网 http(s) 地址，拒绝内网/本机地址，避免把部署环境的内部网络暴露出去。
+function isSafePublicUrl(u) {
+  try {
+    const p = new URL(u);
+    if (p.protocol !== 'https:' && p.protocol !== 'http:') return false;
+    const h = p.hostname.toLowerCase();
+    if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) {
+      const [a, b] = h.split('.').map(Number);
+      if (a === 10 || a === 127 || a === 0) return false;
+      if (a === 192 && b === 168) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 169 && b === 254) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 app.post('/api/recognize', async (req, res) => {
   const { image } = req.body || {};
   if (!image) return res.status(400).json({ error: '缺少 image 字段（base64 PNG）' });
-  const list = channels();
+
+  let list = channels();
+  const wanted = String((req.body && req.body.url) || '').trim();
+  if (wanted) {
+    if (!isSafePublicUrl(wanted)) {
+      return res.status(400).json({ error: '该识别服务地址不是可访问的公网 http(s) 地址，已拒绝转发' });
+    }
+    list = [...new Set([wanted, ...list])];
+  }
   const errors = [];
   for (const url of list) {
     try {

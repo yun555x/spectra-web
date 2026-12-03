@@ -237,27 +237,49 @@ export async function matchSpectrum(h1Peaks = [], c13Peaks = [], topN = 8, query
     formulaBonus: it.formulaBonus || 0,
   }));
 
+  const vd = interpretVerdict(top, lib.count);
   return {
     query: { h1: obs1, c13: obsC, formula: queryFormula || null },
     librarySize: lib.count,
     builtAt: lib.builtAt,
     tolerance: TOL,
     clusterThreshold: CLUSTER,
-    verdict: interpretVerdict(top, lib.count),
+    verdict: vd.zh,
+    verdictEn: vd.en,
     candidates: top,
   };
 }
 
-/** 结果可信度解释（避免用户把低分结果当定论） */
+/** 结果可信度解释（中英双语，避免用户把低分结果当定论） */
 function interpretVerdict(top, libSize) {
-  if (!top.length) return '无候选';
+  if (!top.length) return { zh: '无候选', en: 'No candidates' };
   const best = top[0].score;
   const gap = top.length > 1 ? +(best - top[1].score).toFixed(1) : 99;
-  const caveat = `本模块只在内置 ${libSize} 个常见化合物中检索，若真实结构不在库内，排名第一的也必然是错的。`;
-  if (best >= 85 && gap >= 5) return `高可信：首选 ${best} 分，领先第二名 ${gap} 分，可直接采用。${caveat}`;
-  if (best >= 60) return `中等可信：首选 ${best} 分，与第二名差距 ${gap} 分 —— HOSE 预测在芳香区本身有 0.2~0.4 ppm 误差，建议补填分子式后重查。${caveat}`;
-  if (best >= 40) return `弱匹配：库中最接近的化合物仅 ${best} 分，真实结构很可能不在库内 —— 请补充峰位、核对峰数，或改用结构截图识别。${caveat}`;
-  return `基本不匹配（首选 ${best} 分）：库内无相似化合物，建议改用结构截图识别或手工输入 SMILES。${caveat}`;
+  const caveatZh = `本模块只在内置 ${libSize} 个常见化合物中检索，若真实结构不在库内，排名第一的也必然是错的。`;
+  const caveatEn = `This module searches only among the ${libSize} compounds of the built-in library; `
+    + 'if the true structure is not among them, the top-ranked hit is necessarily wrong.';
+  if (best >= 85 && gap >= 5) {
+    return {
+      zh: `高可信：首选 ${best} 分，领先第二名 ${gap} 分，可直接采用。${caveatZh}`,
+      en: `High confidence: the top hit scores ${best}, ${gap} points ahead of the runner-up and can be used directly. ${caveatEn}`,
+    };
+  }
+  if (best >= 60) {
+    return {
+      zh: `中等可信：首选 ${best} 分，与第二名差距 ${gap} 分 —— HOSE 预测在芳香区本身有 0.2~0.4 ppm 误差，建议补填分子式后重查。${caveatZh}`,
+      en: `Medium confidence: the top hit scores ${best}, ${gap} points ahead of the runner-up — HOSE prediction itself carries 0.2–0.4 ppm error in the aromatic region, so add the molecular formula and re-check. ${caveatEn}`,
+    };
+  }
+  if (best >= 40) {
+    return {
+      zh: `弱匹配：库中最接近的化合物仅 ${best} 分，真实结构很可能不在库内 —— 请补充峰位、核对峰数，或改用结构截图识别。${caveatZh}`,
+      en: `Weak match: the closest library compound scores only ${best}; the true structure is probably absent — add peaks, check the peak count, or use structure-image recognition. ${caveatEn}`,
+    };
+  }
+  return {
+    zh: `基本不匹配（首选 ${best} 分）：库内无相似化合物，建议改用结构截图识别或手工输入 SMILES。${caveatZh}`,
+    en: `Essentially no match (top hit ${best}): no similar compound in the library — use structure-image recognition or enter SMILES manually. ${caveatEn}`,
+  };
 }
 
 /** 从 SMILES 取分子式（前端展示用） */

@@ -16,6 +16,8 @@ const SV = (() => {
   const AXIS = '#666';
   const HILITE = '#1f6fb2';
   const INTEGRAL = '#2c6e49';
+  const INTNUM = '#1a4f8a';
+  const MUTED = '#8a7f70';
 
   function setup(canvas) {
     const dpr = window.devicePixelRatio || 1;
@@ -56,6 +58,52 @@ const SV = (() => {
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 5); ctx.fill(); ctx.stroke();
     ctx.fillStyle = INK; ctx.textAlign = 'left';
     lines.forEach((l, i) => ctx.fillText(l, x + 8, y + 17 + i * 15));
+  }
+
+  /** 规范谱图标注，如 "¹H NMR (600 MHz, CDCl₃)" */
+  function nucleusCaption(isCarbon, frequency, solvent) {
+    const nuc = isCarbon ? '¹³C NMR' : '¹H NMR';
+    const parts = [];
+    if (frequency) parts.push(`${frequency} MHz`);
+    if (solvent) parts.push(solvent);
+    return parts.length ? `${nuc} (${parts.join(', ')})` : nuc;
+  }
+
+  /**
+   * 标注防重叠：按真实文字宽度做「区间打包」，
+   * 同一行内只允许互不重叠的标注，装不下就换到上一行。
+   * 返回每个标注的 tier（行号）与总行数。
+   */
+  function layoutLabels(ctx, items, gap = 6) {
+    const rowRight = [];
+    const out = [];
+    for (const it of items) {
+      const w = ctx.measureText(it.text).width + gap;
+      let r = 0;
+      while (r < rowRight.length && rowRight[r] > it.x - w / 2) r++;
+      rowRight[r] = it.x + w / 2;
+      out.push({ x: it.x, text: it.text, tier: r, s: it.s });
+    }
+    return { items: out, rows: rowRight.length };
+  }
+
+  /** 画两行图头：分子式（粗） / 核磁条件；右上角灰色备注 */
+  function drawHeader(ctx, o, mL, W, mR, isCarbon) {
+    ctx.textAlign = 'left';
+    let y = 15;
+    if (o.formula) {
+      ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = INK;
+      ctx.fillText(o.formula, mL, y); y += 17;
+    } else if (o.title) {
+      ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = INK;
+      ctx.fillText(o.title, mL, y); y += 17;
+    }
+    ctx.font = '12px sans-serif'; ctx.fillStyle = '#5a5a5a';
+    ctx.fillText(nucleusCaption(isCarbon, o.frequency, o.solvent), mL, y);
+    if (o.note !== false) {
+      ctx.textAlign = 'right'; ctx.font = '11px sans-serif'; ctx.fillStyle = '#b3a89c';
+      ctx.fillText(o.note || '预测谱（经验库推算，非实测）', W - mR, 15);
+    }
   }
 
   // ============================ 一维谱 ============================
@@ -160,17 +208,28 @@ const SV = (() => {
       const c = this.canvas;
       const ctx = setup(c);
       const W = c._w, H = c._h;
-      const mL = 46, mR = 18, mT = this.opts.isCarbon ? 46 : 62, mB = 40;
+      const o = this.opts;
+      const isC = !!o.isCarbon;
+      const showLabels = !!o.showDeltaLabels;
+      const hasInt = !isC && o.showIntegral !== false && this.all.some((s) => (s.integral || 0) > 0);
+
+      const mL = 46, mR = 18, mT = isC ? 60 : 68, mB = 40;
+      const intBand = hasInt ? 56 : 0;
       this._mL = mL; this._plotW = Math.max(W - mL - mR, 10);
       const [lo, hi] = this.xRange;
       const x2px = (ppm) => mL + ((hi - ppm) / (hi - lo)) * this._plotW;
       const plotH = H - mT - mB;
-      const baseY = mT + plotH;
+      const baseY = mT + plotH;        // 绘图区底（坐标轴所在）
+      const specBaseY = baseY - intBand; // 谱图基线（积分带之上）
 
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+
+      // ---------- 图头：分子式 / 核磁条件 ----------
+      drawHeader(ctx, o, mL, W, mR, isC);
+
+      // ---------- 坐标框与刻度 ----------
       ctx.strokeStyle = AXIS; ctx.lineWidth = 1;
       ctx.strokeRect(mL, mT, this._plotW, plotH);
-
       const { ticks, decimals } = niceTicks(lo, hi, 11);
       ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
       for (const t of ticks) {
@@ -183,88 +242,125 @@ const SV = (() => {
         ctx.fillText(t.toFixed(decimals), x, baseY + 18);
       }
       ctx.fillStyle = INK; ctx.font = '12px sans-serif';
-      ctx.fillText(this.opts.isCarbon ? 'δC (ppm)' : 'δH (ppm)', mL + this._plotW / 2, H - 8);
-      if (this.opts.title) {
-        ctx.textAlign = 'left'; ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(this.opts.title, mL, 16);
-        ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-      }
+      ctx.fillText(isC ? 'δC (ppm)' : 'δH (ppm)', mL + this._plotW / 2, H - 8);
 
       if (!this.all.length) {
-        ctx.fillStyle = INK; ctx.fillText('无信号', W / 2, mT + plotH / 2);
+        ctx.fillStyle = INK; ctx.textAlign = 'center';
+        ctx.fillText('无信号', W / 2, mT + plotH / 2);
         return;
       }
 
       const inView = this.all.filter((s) => s.delta >= lo && s.delta <= hi);
+      const sorted = [...inView].sort((a, b) => a.delta - b.delta);
 
-      if (this.opts.isCarbon) {
+      // ---------- 峰位标注布局（默认关闭；开启时用区间打包保证不重叠） ----------
+      let labelH = 0, labels = null;
+      if (showLabels && sorted.length) {
+        ctx.font = '11px sans-serif';
+        labels = layoutLabels(ctx, sorted.map((s) => ({
+          x: x2px(s.delta),
+          text: isC ? s.delta.toFixed(1) : s.delta.toFixed(2) + (s.labile ? '*' : ''),
+          s,
+        })), 8);
+        labelH = labels.rows * 13 + 10;
+      }
+
+      if (isC) {
         // ---------- ¹³C 棒状谱 ----------
-        const stickTop = mT + 30;
+        const stickTop = mT + labelH + 10;
         ctx.strokeStyle = PEAK; ctx.lineWidth = 1.8;
-        for (const s of inView) {
+        for (const s of sorted) {
           const x = x2px(s.delta);
           ctx.beginPath(); ctx.moveTo(x, baseY); ctx.lineTo(x, stickTop); ctx.stroke();
         }
-        // δ 标注分三层错峰（tier 0/1/2），碳类型标在 δ 下方
-        ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-        const sorted = [...inView].sort((a, b) => a.delta - b.delta);
-        let lastX = -Infinity, lastTier = 0;
-        for (const s of sorted) {
-          const x = x2px(s.delta);
-          let tier = 0;
-          if (x - lastX < 30) tier = (lastTier + 1) % 3;
-          lastX = x; lastTier = tier;
-          const y = stickTop - 6 - tier * 22;
-          ctx.fillStyle = PEAK; ctx.fillText(s.delta.toFixed(1), x, y);
-          if (s.cType) {
-            ctx.fillStyle = '#8a7f70'; ctx.font = '10px sans-serif';
-            ctx.fillText(s.cType, x, y + 11);
-            ctx.font = '11px sans-serif';
+        if (labels) {
+          ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+          const withType = labels.rows === 1;
+          for (const it of labels.items) {
+            const y = mT + 13 + it.tier * 13;
+            ctx.fillStyle = PEAK; ctx.fillText(it.text, it.x, y);
+            if (withType && it.s.cType) {
+              ctx.fillStyle = MUTED; ctx.font = '10px sans-serif';
+              ctx.fillText(it.s.cType, it.x, y + 11);
+              ctx.font = '11px sans-serif';
+            }
+            ctx.strokeStyle = PEAK_DIM; ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(it.x, y + (withType && it.s.cType ? 14 : 3));
+            ctx.lineTo(it.x, stickTop - 2);
+            ctx.stroke();
           }
-          ctx.strokeStyle = PEAK_DIM; ctx.lineWidth = 0.8;
-          ctx.beginPath(); ctx.moveTo(x, y + (s.cType ? 14 : 3)); ctx.lineTo(x, stickTop - 2); ctx.stroke();
         }
       } else {
         // ---------- ¹H 洛伦兹峰形 ----------
         const lw = Math.max((hi - lo) / 900, 0.004);
         const N = 1400;
+        const dx = (hi - lo) / (N - 1);
         const curve = new Float64Array(N);
-        for (const s of inView) {
+        for (const s of sorted) {
           const amp = (s.integral || 1) * 100;
           for (let k = 0; k < N; k++) {
-            const ppm = lo + (k / (N - 1)) * (hi - lo);
+            const ppm = lo + k * dx;
             curve[k] += amp * lw * lw / ((ppm - s.delta) ** 2 + lw * lw);
           }
         }
         const cmax = Math.max(...curve, 1);
-        const specH = plotH - 30;
+        const specH = Math.max(plotH - intBand - labelH - 14, 30);
         ctx.strokeStyle = PEAK; ctx.lineWidth = 1.4;
         ctx.beginPath();
         for (let k = 0; k < N; k++) {
-          const ppm = lo + (k / (N - 1)) * (hi - lo);
-          const y = baseY - (curve[k] / cmax) * specH;
+          const ppm = lo + k * dx;
+          const y = specBaseY - (curve[k] / cmax) * specH;
           k === 0 ? ctx.moveTo(x2px(ppm), y) : ctx.lineTo(x2px(ppm), y);
         }
         ctx.stroke();
-        // δ 标注分三层错峰，置于谱图顶部
-        ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-        const sorted = [...inView].sort((a, b) => a.delta - b.delta);
-        let lastX = -Infinity, lastTier = 0;
-        for (const s of sorted) {
-          const x = x2px(s.delta);
-          let tier = 0;
-          if (x - lastX < 32) tier = (lastTier + 1) % 3;
-          lastX = x; lastTier = tier;
-          const y = mT + 30 + tier * 14;
-          ctx.fillStyle = PEAK;
-          ctx.fillText(s.delta.toFixed(2) + (s.labile ? '*' : ''), x, y);
-          ctx.strokeStyle = PEAK_DIM; ctx.lineWidth = 0.8;
-          ctx.beginPath(); ctx.moveTo(x, y + 3); ctx.lineTo(x, y + 10); ctx.stroke();
+
+        // 峰位标注（按需）
+        if (labels) {
+          ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+          for (const it of labels.items) {
+            const y = mT + 13 + it.tier * 13;
+            ctx.fillStyle = PEAK; ctx.fillText(it.text, it.x, y);
+            ctx.strokeStyle = PEAK_DIM; ctx.lineWidth = 0.8;
+            ctx.beginPath(); ctx.moveTo(it.x, y + 3); ctx.lineTo(it.x, mT + labelH + 6); ctx.stroke();
+          }
         }
-        // 积分数字标于基线下方
-        ctx.fillStyle = INTEGRAL; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-        for (const s of inView) {
-          if (s.integral > 0) ctx.fillText(String(s.integral), x2px(s.delta), baseY + 18);
+
+        // ---------- 积分曲线（阶梯式）与积分数字 ----------
+        if (hasInt) {
+          const cum = new Float64Array(N);
+          let acc = 0;
+          for (let k = 0; k < N; k++) {
+            if (k > 0) acc += ((curve[k] + curve[k - 1]) / 2) * dx;
+            cum[k] = acc;
+          }
+          const tot = cum[N - 1] || 1;
+          const ih = intBand - 22;
+          const yOf = (v) => baseY - 3 - (v / tot) * ih;
+          const hOf = (ppm) => (cum[Math.max(0, Math.min(N - 1, Math.round((ppm - lo) / dx)))] / tot) * ih;
+
+          ctx.strokeStyle = INTEGRAL; ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          for (let k = 0; k < N; k++) {
+            const ppm = lo + k * dx;
+            const y = yOf(cum[k]);
+            k === 0 ? ctx.moveTo(x2px(ppm), y) : ctx.lineTo(x2px(ppm), y);
+          }
+          ctx.stroke();
+
+          ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+          let lastN = null;
+          for (let i = 0; i < sorted.length; i++) {
+            const s = sorted[i];
+            if (!(s.integral > 0)) continue;
+            const after = sorted[i + 1] ? (s.delta + sorted[i + 1].delta) / 2 : s.delta + 0.08;
+            let px = x2px(s.delta);
+            let py = baseY - 3 - hOf(after) - 4;
+            if (lastN && Math.abs(px - lastN.x) < 15 && Math.abs(py - lastN.y) < 11) px += 13;
+            ctx.fillStyle = INTNUM;
+            ctx.fillText(String(s.integral), px, py);
+            lastN = { x: px, y: py };
+          }
         }
       }
 
@@ -276,18 +372,20 @@ const SV = (() => {
         ctx.beginPath(); ctx.moveTo(x, mT); ctx.lineTo(x, baseY); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = HILITE;
-        ctx.beginPath(); ctx.arc(x, baseY, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, specBaseY, 3, 0, Math.PI * 2); ctx.fill();
       }
 
       if (this._mouse && this.hoverPeak) {
         const s = this.hoverPeak;
+        const I = window.I18N;
+        const tp = (k, v) => (I ? I.tp(k, v) : k.replace(/\{(\w+)\}/g, (m, x) => (v && v[x] != null ? v[x] : m)));
         const lines = this.opts.isCarbon
           ? [`δC ${s.delta.toFixed(1)} ppm`,
-             `${s.cType || ''} · 库匹配 ${s.ncs} 条 · 置信度 ${s.confidence}`,
-             `σ=±${s.std} · HOSE ${s.level} 层`]
+             tp('{c} · 库匹配 {n} 条 · 证据强度 {cf}', { c: s.cType || '', n: s.ncs, cf: (I ? I.t(s.confidence) : s.confidence) }),
+             tp('σ=±{s} · HOSE {l} 层', { s: s.std, l: s.level })]
           : [`δH ${s.delta.toFixed(2)} ppm`,
-             `${s.integral}H · ${s.multiplet}${s.labile ? ' · 活泼氢*' : ''}`,
-             `库匹配 ${s.ncs} 条 · 置信度 ${s.confidence} · σ=±${s.std}`];
+             `${s.integral}H · ${s.multiplet}${s.labile ? (I ? I.t(' · 活泼氢*') : ' · 活泼氢*') : ''}`,
+             tp('库匹配 {n} 条 · 证据强度 {c} · σ=±{s}', { n: s.ncs, c: (I ? I.t(s.confidence) : s.confidence), s: s.std })];
         tooltip(ctx, W, this._mouse.px, this._mouse.py, lines);
       }
     }
@@ -364,7 +462,8 @@ const SV = (() => {
       const c = this.canvas;
       const ctx = setup(c);
       const W = c._w, H = c._h;
-      const mL = 64, mR = 48, mT = 100, mB = 46;
+      const o = this.opts;
+      const mL = 64, mR = 48, mT = 108, mB = 46;
       this._mL = mL; this._mT = mT;
       this._plotW = Math.max(W - mL - mR, 10);
       this._plotH = Math.max(H - mT - mB, 10);
@@ -449,9 +548,20 @@ const SV = (() => {
         ctx.beginPath(); ctx.ellipse(x, y, rw * 0.45, rh * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
       }
 
-      // 计数
-      ctx.fillStyle = INK; ctx.font = '12px sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText(`${this.opts.mode || ''} 相关峰：${this.all.length}`, mL + 4, 16);
+      // ---------- 图头：分子式 / 二维实验条件 ----------
+      ctx.textAlign = 'left';
+      let hy = 15;
+      if (o.formula) {
+        ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = INK;
+        ctx.fillText(o.formula, mL, hy); hy += 17;
+      }
+      const cond = [];
+      if (o.frequency) cond.push(`${o.frequency} MHz`);
+      if (o.solvent) cond.push(o.solvent);
+      ctx.font = '12px sans-serif'; ctx.fillStyle = '#5a5a5a';
+      ctx.fillText(`${o.mode || '2D'}${cond.length ? ` (${cond.join(', ')})` : ''}`, mL, hy);
+      ctx.fillStyle = MUTED; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText(window.I18N ? window.I18N.tp('相关峰 {n} 个', { n: this.all.length }) : `相关峰 ${this.all.length} 个`, W - mR, 15);
 
       // 悬停十字线 + 实时读数
       const m = this._mouse;

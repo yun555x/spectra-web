@@ -293,6 +293,7 @@ export async function predictNMR(smiles, opts = {}) {
     // ↓ 数据来源与匹配依据（可追溯性）
     meta: {
       method: 'HOSE (Hierarchically Ordered Spherical description of Environment) 码最近邻检索，按球壳层级由外向内逐级回退',
+      methodEn: 'HOSE (Hierarchically Ordered Spherical description of Environment) nearest-neighbour retrieval, retracting shell by shell from the outside in',
       databases: [
         {
           nucleus: '¹H', name: DB_META.proton.name, file: DB_META.proton.file,
@@ -306,8 +307,11 @@ export async function predictNMR(smiles, opts = {}) {
         },
       ],
       citation: 'NMRShiftDB2 — Steinbeck C. et al., J. Chem. Inf. Model. (https://nmrshiftdb.nmr.uni-koeln.de)；HOSE 方法 — Bremser W., Anal. Chim. Acta 1978',
+      citationEn: 'NMRShiftDB2 — Steinbeck C. et al., J. Chem. Inf. Model. (https://nmrshiftdb.nmr.uni-koeln.de); HOSE method — Bremser W., Anal. Chim. Acta 1978',
       confidenceRule: '高：HOSE≥4 层且实验记录≥10；中：HOSE≥3 层且记录≥3；低：其余，需人工核对',
+      confidenceRuleEn: 'High: HOSE ≥4 levels and ≥10 experimental records; Medium: HOSE ≥3 levels and ≥3 records; Low: everything else — check manually',
       twoDRule: 'HSQC = ¹J_CH（BFS 键距 1）；HMBC = ²J/³J_CH（键距 2–3）；COSY = ³J_HH（键距 3）；均由分子连接表拓扑推导，非数据库查表',
+      twoDRuleEn: 'HSQC = ¹J_CH (BFS bond distance 1); HMBC = ²J/³J_CH (distance 2–3); COSY = ³J_HH (distance 3); all derived topologically from the connection table, not looked up in a database',
       confidenceSummary: { h1: stats(h1Groups), c13: stats(c13Groups) },
       predictedAt: new Date().toISOString(),
     },

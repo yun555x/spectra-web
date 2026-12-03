@@ -5,7 +5,46 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const state = { result: null, smiles: '', specs: {}, peaks: [], calib: [] };
+var t = (s) => (window.I18N ? window.I18N.t(s) : s);
+var tb = (s) => (window.I18N ? window.I18N.block(s) : s);
+var scan = (el) => { if (window.I18N && el) window.I18N.scan(el); };
+var tp = (p, v) => (window.I18N ? window.I18N.tp(p, v) : p);
+
+const state = {
+  result: null, smiles: '', specs: {}, peaks: [], calib: [],
+  recognizerUrl: '',      // 客户端直连的识别服务地址（云端共享或用户自建）
+  lastOcrFile: null,      // 最近一次结构截图（保存到云端时用）
+  lastSpecFile: null,     // 最近一次谱图图片
+  // 谱图标注偏好：核磁频率、溶剂、是否标峰位、是否画积分曲线
+  annot: { frequency: 600, solvent: 'CDCl₃', showDeltaLabels: false, showIntegral: true },
+};
+window.state = state;
+
+// 本地偏好：上次使用的识别服务地址
+try { state.recognizerUrl = localStorage.getItem('spectra.recognizerUrl') || ''; } catch { /* 忽略 */ }
+
+// 本地偏好：谱图标注设置（默认不标峰位，避免数字重叠）
+const ANNOT_KEY = 'spectra.annot';
+try {
+  const saved = JSON.parse(localStorage.getItem(ANNOT_KEY) || 'null');
+  if (saved && typeof saved === 'object') Object.assign(state.annot, saved);
+} catch { /* 忽略 */ }
+function saveAnnot() {
+  try { localStorage.setItem(ANNOT_KEY, JSON.stringify(state.annot)); } catch { /* 忽略 */ }
+}
+
+/** 把标注设置同步到所有已渲染的谱图并重绘 */
+function applyAnnot() {
+  const a = state.annot;
+  for (const spec of Object.values(state.specs)) {
+    if (!spec || !spec.opts) continue;
+    spec.opts.frequency = a.frequency;
+    spec.opts.solvent = a.solvent;
+    spec.opts.showDeltaLabels = a.showDeltaLabels;
+    spec.opts.showIntegral = a.showIntegral;
+  }
+  redrawAll();
+}
 
 // ============================ 模式切换 ============================
 document.querySelectorAll('.mode').forEach((btn) => {
@@ -14,6 +53,7 @@ document.querySelectorAll('.mode').forEach((btn) => {
     document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === name));
     document.querySelectorAll('.mode-page').forEach((p) => (p.hidden = p.id !== `mode-${name}`));
     if (name === 'about') renderAbout();
+    if (name === 'cloud') window.SpectraCloud?.refreshHistory();
     if (name === 'forward') requestAnimationFrame(redrawAll);
   });
 });
@@ -25,12 +65,14 @@ async function refreshRecognizerStatus() {
   const status = $('recogStatus');
   try {
     const h = await (await fetch('/api/health')).json();
+    // await 期间云端共享地址可能已到位，此时不要覆盖「已接入」提示
+    if (state.recognizerUrl) return;
     if (h.recognizeAvailable) {
       status.className = 'status';
-      status.textContent = '✓ 截屏识别服务已就绪，可直接粘贴结构式截图';
+      status.textContent = t('✓ 截屏识别服务已就绪，可直接粘贴结构式截图');
     } else {
       status.className = 'status warn';
-      status.textContent = '提示：当前未连接图像识别服务 —— 可用 SMILES 输入，或在「识别服务设置」中填入自建识别服务地址；本机运行 npm run start:decimer 也可启用';
+      status.textContent = t('提示：正在从云端获取共享识别服务…若长时间无响应，可用 SMILES 输入，或在「识别服务设置」中填入自建识别服务地址；本机运行 npm run start:decimer 也可启用');
     }
   } catch { /* 忽略 */ }
 }
@@ -46,7 +88,7 @@ refreshRecognizerStatus();
 $('saveRecognizer').addEventListener('click', async () => {
   const result = $('recognizerResult');
   result.className = 'status';
-  result.textContent = '测试中…';
+  result.textContent = t('测试中…');
   try {
     const r = await fetch('/api/settings/recognizer', {
       method: 'POST',
@@ -56,15 +98,54 @@ $('saveRecognizer').addEventListener('click', async () => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
     if (!d.url) {
-      result.textContent = '已清除远程识别地址';
+      result.textContent = t('已清除远程识别地址');
     } else {
       result.className = d.online ? 'status' : 'status error';
       result.textContent = d.online ? '✓ 连接成功，截屏识别已启用' : '✗ 无法连接该地址（请确认服务已启动且可公网访问）';
     }
+    state.recognizerUrl = d.url || '';
+    try { localStorage.setItem('spectra.recognizerUrl', state.recognizerUrl); } catch { /* 忽略 */ }
     refreshRecognizerStatus();
   } catch (e) {
     result.className = 'status error';
-    result.textContent = '保存失败：' + e.message;
+    result.textContent = t('保存失败：') + e.message;
+  }
+});
+
+// ---- 云端共享识别服务 ----
+$('useCloudRecognizer').addEventListener('click', () => {
+  const i = parseInt($('cloudRecognizer').value, 10);
+  const list = window.SpectraCloud?.Cloud.sharedRecognizers || [];
+  if (!Number.isInteger(i) || !list[i]) {
+    $('cloudRecogStatus').className = 'status warn';
+    $('cloudRecogStatus').textContent = t('当前没有可选的共享地址');
+    return;
+  }
+  window.SpectraCloud.adoptRecognizer(list[i]);
+});
+
+$('shareRecognizer').addEventListener('click', async () => {
+  const st = $('cloudRecogStatus');
+  const url = ($('recognizerUrl').value || state.recognizerUrl || '').trim();
+  if (!url) {
+    st.className = 'status warn';
+    st.textContent = t('请先在下方填入你自己的识别服务地址，再共享');
+    return;
+  }
+  const label = prompt('给这个共享识别服务起个名字（别人会看到）：', '我的 DECIMER 服务');
+  if (label == null) return;
+  st.className = 'status';
+  st.textContent = t('正在共享…');
+  try {
+    const session = await window.SpectraCloud.requireSession();
+    if (!session) { st.className = 'status'; st.textContent = ''; return; }
+    await window.SpectraCloud.dbShareRecognizer(label.trim() || '我的 DECIMER 服务', url, t('由用户共享'));
+    st.className = 'status';
+    st.textContent = t('✓ 已共享，其他访客打开页面会自动接入');
+    window.SpectraCloud.loadCloudRecognizers();
+  } catch (e) {
+    st.className = 'status error';
+    st.textContent = t('共享失败：') + (e.message || e);
   }
 });
 
@@ -83,23 +164,33 @@ document.addEventListener('paste', (e) => {
 async function recognizeImage(file) {
   const status = $('recogStatus');
   status.className = 'status';
-  status.textContent = '识别中…（DECIMER 深度学习模型）';
+  status.textContent = t('预处理截图…');
   const preview = $('pastePreview');
+  state.lastOcrFile = file;
   const reader = new FileReader();
   reader.onload = async () => {
-    preview.src = reader.result;
-    preview.hidden = false;
+    let src = reader.result;
+    let note = '';
     try {
-      const r = await fetch('/api/recognize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: reader.result.split(',')[1] }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.fallback || data.error);
+      const p = await prepareStructureImage(src);
+      if (p) {
+        src = p.dataURL;
+        preview.src = src;
+        preview.hidden = false;
+        if (p.trimmed && p.scaled) note = t('（已裁边并缩放）');
+        else if (p.trimmed) note = t('（已裁边）');
+        else if (p.scaled) note = t('（已缩放）');
+      } else {
+        preview.src = src; preview.hidden = false;
+      }
+    } catch { preview.src = src; preview.hidden = false; }
+    status.textContent = t('识别中…（DECIMER 深度学习模型，首次调用需加载模型，约 1–2 分钟）');
+    try {
+      const data = await runOcr(src.split(',')[1]);
       $('smilesInput').value = data.smiles;
-      status.textContent = `识别成功：${data.smiles}` +
-        (data.confidence != null ? `（置信度 ${(data.confidence * 100).toFixed(0)}%）` : '') + '，正在自动预测…';
+      status.className = 'status';
+      status.textContent = t('识别成功：') + data.smiles + note +
+        (data.confidence != null ? tp('（证据强度 {p}%）', { p: (data.confidence * 100).toFixed(0) }) : '') + t('，正在自动预测…');
       $('predictBtn').click();
     } catch (err) {
       status.className = 'status error';
@@ -107,6 +198,117 @@ async function recognizeImage(file) {
     }
   };
   reader.readAsDataURL(file);
+}
+
+/**
+ * 截图预处理：裁掉四周白边、把过小的图放大到 640 px、过大的图压到 1600 px。
+ * DECIMER 对「结构式占满画面」的图像最稳，用户往往把整页截图或只截到一个小角，
+ * 这一步把两种情况都拉回可用区间。返回 null 表示不值得处理（原图直接送）。
+ */
+async function prepareStructureImage(dataURL) {
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = dataURL;
+  });
+  const W0 = img.naturalWidth, H0 = img.naturalHeight;
+  if (!W0 || !H0) return null;
+
+  const MAX0 = 2400;                       // 先限一下，避免超大截图算得太慢
+  const s0 = Math.min(1, MAX0 / Math.max(W0, H0));
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(W0 * s0));
+  cv.height = Math.max(1, Math.round(H0 * s0));
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+
+  // 找非白像素的外接矩形（阈值 242，容忍扫描底灰）
+  const { data } = ctx.getImageData(0, 0, cv.width, cv.height);
+  const TH = 242;
+  let x0 = cv.width, y0 = cv.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < cv.height; y++) {
+    const row = y * cv.width * 4;
+    for (let x = 0; x < cv.width; x++) {
+      const i = row + x * 4;
+      if (data[i] < TH || data[i + 1] < TH || data[i + 2] < TH) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+
+  let crop = { x: 0, y: 0, w: cv.width, h: cv.height };
+  let trimmed = false;
+  if (x1 > x0 && y1 > y0) {
+    const pad = Math.round(Math.min(cv.width, cv.height) * 0.02) + 6;
+    const nx = Math.max(0, x0 - pad), ny = Math.max(0, y0 - pad);
+    const nw = Math.min(cv.width - nx, x1 - x0 + 1 + pad * 2);
+    const nh = Math.min(cv.height - ny, y1 - y0 + 1 + pad * 2);
+    if (nw < cv.width * 0.98 || nh < cv.height * 0.98) {
+      crop = { x: nx, y: ny, w: nw, h: nh };
+      trimmed = true;
+    }
+  }
+
+  const target = Math.min(1600, Math.max(640, crop.w));
+  const scale = target / crop.w;
+  const scaled = Math.abs(scale - 1) > 0.05;
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(crop.w * scale));
+  out.height = Math.max(1, Math.round(crop.h * scale));
+  const octx = out.getContext('2d');
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, out.width, out.height);
+  octx.drawImage(cv, crop.x, crop.y, crop.w, crop.h, 0, 0, out.width, out.height);
+
+  if (!trimmed && !scaled) return null;    // 已经合适，省一次编码
+  return { dataURL: out.toDataURL('image/png'), trimmed, scaled, size: [out.width, out.height] };
+}
+
+/**
+ * 调用图像识别。优先直连客户端选定的识别服务（云端共享 / 用户自建，需服务开启 CORS），
+ * 失败则回落到站点服务端通道（并带上 url 让服务端代理，绕过浏览器跨域限制）。
+ */
+async function runOcr(b64) {
+  const errors = [];
+  if (state.recognizerUrl) {
+    try {
+      const r = await fetch(state.recognizerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: b64 }),
+        signal: AbortSignal.timeout(180000),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (d.smiles) return { smiles: d.smiles, confidence: d.confidence ?? null, source: t('识别服务') };
+        errors.push('识别服务未返回 SMILES');
+      } else {
+        errors.push(tp('识别服务返回 {s}', { s: r.status }));
+      }
+    } catch (e) {
+      errors.push(t('直连失败：') + (e.message || e));
+    }
+  }
+  try {
+    const r = await fetch('/api/recognize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: b64, url: state.recognizerUrl || undefined }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.fallback || d.error);
+    return d;
+  } catch (e) {
+    throw new Error((errors.length ? errors.join('；') + '；' : '') + (e.message || e));
+  }
 }
 
 document.querySelectorAll('.example').forEach((btn) => {
@@ -122,7 +324,7 @@ $('nameQuery').addEventListener('click', async () => {
   if (!name) return alert('请输入化合物名称或 CAS 号');
   const status = $('nameStatus');
   status.className = 'status';
-  status.textContent = '查询中…';
+  status.textContent = t('查询中…');
   try {
     const r = await fetch('/api/name2smiles', {
       method: 'POST',
@@ -132,7 +334,7 @@ $('nameQuery').addEventListener('click', async () => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error + (d.hint ? '（' + d.hint + '）' : ''));
     $('smilesInput').value = d.smiles;
-    status.textContent = `已从 ${d.source} 获取：${d.smiles}`;
+    status.textContent = tp('已从 {s} 获取：{smi}', { s: d.source, smi: d.smiles });
     $('predictBtn').click();
   } catch (e) {
     status.className = 'status error';
@@ -150,7 +352,7 @@ $('predictBtn').addEventListener('click', async () => {
   if (!smiles) return alert('请先输入 SMILES 或粘贴结构式截图');
   const btn = $('predictBtn');
   btn.disabled = true;
-  btn.textContent = '预测中…';
+  btn.textContent = t('预测中…');
   try {
     const r = await fetch('/api/predict', {
       method: 'POST',
@@ -166,7 +368,7 @@ $('predictBtn').addEventListener('click', async () => {
     alert('预测失败：' + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '② 预测 NMR 谱';
+    btn.textContent = t('② 预测 NMR 谱');
   }
 });
 
@@ -178,11 +380,16 @@ function fitCanvas(canvas, h) {
   return canvas;
 }
 
+/** 服务端同时给出中英文时，按当前语言取值 */
+function LZ(zh, en) {
+  return (window.I18N && window.I18N.lang === 'en' && en) ? en : (window.I18N ? window.I18N.t(zh) : zh);
+}
+
 function renderAll(data) {
   $('emptyHint').hidden = true;
   $('cdxmlBtn').disabled = false;
   $('structurePreview').innerHTML = data.svg || '';
-  $('formulaLine').textContent = `分子式 ${data.formula} · 共 ${data.atomCount} 个原子（含氢）`;
+  $('formulaLine').textContent = tp('分子式 {f} · 共 {n} 个原子（含氢）', { f: data.formula, n: data.atomCount });
 
   const h1 = data.h1 || [], c13 = data.c13 || [];
   const hRange = h1.length
@@ -192,23 +399,32 @@ function renderAll(data) {
     ? [Math.min(...c13.map((s) => s.delta)) - 8, Math.max(...c13.map((s) => s.delta)) + 8]
     : [-5, 225];
 
-  state.specs.h1 = new SV.Spec1D(fitCanvas($('canvas-h1'), 380), {
-    signals: h1, isCarbon: false, title: `¹H NMR 预测谱（${data.formula}）`,
+  const A = state.annot;
+  const NOTE = t('预测谱（经验库推算，非实测）');
+  state.specs.h1 = new SV.Spec1D(fitCanvas($('canvas-h1'), 410), {
+    signals: h1, isCarbon: false,
+    formula: data.formula, frequency: A.frequency, solvent: A.solvent,
+    showDeltaLabels: A.showDeltaLabels, showIntegral: A.showIntegral, note: NOTE,
     onHover: (s) => highlightRow('table-h1', s && s.delta),
   });
-  state.specs.c13 = new SV.Spec1D(fitCanvas($('canvas-c13'), 360), {
-    signals: c13, isCarbon: true, title: `¹³C NMR 预测谱（${data.formula}）`,
+  state.specs.c13 = new SV.Spec1D(fitCanvas($('canvas-c13'), 390), {
+    signals: c13, isCarbon: true,
+    formula: data.formula, frequency: A.frequency, solvent: A.solvent,
+    showDeltaLabels: A.showDeltaLabels, note: NOTE,
     onHover: (s) => highlightRow('table-c13', s && s.delta),
   });
-  state.specs.hsqc = new SV.Spec2D(fitCanvas($('canvas-hsqc'), 520), {
+  state.specs.hsqc = new SV.Spec2D(fitCanvas($('canvas-hsqc'), 540), {
     points: data.hsqc, h1, c13, mode: 'HSQC', hRange, cRange, color: '#b03030',
+    formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
-  state.specs.hmbc = new SV.Spec2D(fitCanvas($('canvas-hmbc'), 520), {
+  state.specs.hmbc = new SV.Spec2D(fitCanvas($('canvas-hmbc'), 540), {
     points: data.hmbc, h1, c13, mode: 'HMBC', hRange, cRange, color: '#7d9db5',
+    formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
-  state.specs.cosy = new SV.Spec2D(fitCanvas($('canvas-cosy'), 520), {
+  state.specs.cosy = new SV.Spec2D(fitCanvas($('canvas-cosy'), 540), {
     points: data.cosy, h1, c13, mode: 'COSY',
     hRange: hRange.slice(), cRange: hRange.slice(), color: '#7fa884',
+    formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
 
   renderH1Table(h1);
@@ -223,6 +439,48 @@ function redrawAll() {
   });
 }
 
+// ---------- 谱图标注设置（频率 / 溶剂 / 峰位标注 / 积分曲线） ----------
+(function initAnnotControls() {
+  const a = state.annot;
+  $('nmrFreq').value = String(a.frequency);
+  $('nmrSolvent').value = a.solvent;
+  $('optDeltaLabels').checked = a.showDeltaLabels;
+  $('optIntegral').checked = a.showIntegral;
+
+  $('nmrFreq').addEventListener('change', (e) => {
+    a.frequency = Number(e.target.value) || null; saveAnnot(); applyAnnot();
+  });
+  $('nmrSolvent').addEventListener('change', (e) => {
+    a.solvent = e.target.value; saveAnnot(); applyAnnot();
+  });
+  $('optDeltaLabels').addEventListener('change', (e) => {
+    a.showDeltaLabels = e.target.checked; saveAnnot(); applyAnnot();
+  });
+  $('optIntegral').addEventListener('change', (e) => {
+    a.showIntegral = e.target.checked; saveAnnot(); applyAnnot();
+  });
+})();
+
+// 切换语言后：重画所有已渲染的动态内容（谱图内文字 + 表格 + 面板）
+if (window.I18N) {
+  window.I18N.onChange(() => {
+    Object.values(state.specs).forEach((sp) => {
+      if (sp && sp.opts) sp.opts.note = t('预测谱（经验库推算，非实测）');
+    });
+    redrawAll();
+    renderPeakTable();
+    const d = state.result;
+    if (d) {
+      renderH1Table(d.h1 || []);
+      renderC13Table(d.c13 || []);
+      renderAssign(d);
+    }
+    if (state.lastMatch) renderMatchResult(state.lastMatch);
+    const about = document.getElementById('mode-about');
+    if (about && !about.hidden) renderAbout();
+  });
+}
+
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
@@ -234,29 +492,31 @@ window.addEventListener('resize', () => {
 function renderH1Table(h1) {
   $('table-h1').innerHTML = `
     <tr><th>编号</th><th>δH (ppm)</th><th>积分</th><th>多重度</th><th>归属原子</th>
-        <th>匹配依据（HOSE 层 / 命中 / σ）</th><th>实测分布</th><th>置信度</th></tr>
+        <th>匹配依据（HOSE 层 / 命中 / σ）</th><th>实测分布</th><th>证据强度</th></tr>
     ${h1.map((s, i) => `<tr data-delta="${s.delta}">
       <td>H-${i + 1}</td><td><b>${s.delta.toFixed(2)}</b>${s.labile ? ' *' : ''}</td>
       <td>${s.integral}H</td><td>${s.multiplet}</td>
       <td>${s.atomIDs.join(', ')}</td>
-      <td class="evi">${s.level} 层 / ${s.ncs} 条 / ±${s.std}</td>
+      <td class="evi">${tp('{l} 层 / {n} 条 / ±{s}', { l: s.level, n: s.ncs, s: s.std })}</td>
       <td>${s.observedRange ? `${s.observedRange[0]}–${s.observedRange[1]}` : '—'}</td>
       <td><span class="conf conf-${s.confidence}">${s.confidence}</span></td>
     </tr>`).join('')}`;
+  scan($('table-h1'));
   bindRows('table-h1', state.specs.h1);
 }
 
 function renderC13Table(c13) {
   $('table-c13').innerHTML = `
     <tr><th>编号</th><th>δC (ppm)</th><th>碳类型</th><th>归属原子</th>
-        <th>匹配依据（HOSE 层 / 命中 / σ）</th><th>实测分布</th><th>置信度</th></tr>
+        <th>匹配依据（HOSE 层 / 命中 / σ）</th><th>实测分布</th><th>证据强度</th></tr>
     ${c13.map((s, i) => `<tr data-delta="${s.delta}">
       <td>C-${i + 1}</td><td><b>${s.delta.toFixed(1)}</b></td><td>${s.cType || '—'}</td>
       <td>${s.atomIDs.join(', ')}</td>
-      <td class="evi">${s.level} 层 / ${s.ncs} 条 / ±${s.std}</td>
+      <td class="evi">${tp('{l} 层 / {n} 条 / ±{s}', { l: s.level, n: s.ncs, s: s.std })}</td>
       <td>${s.observedRange ? `${s.observedRange[0]}–${s.observedRange[1]}` : '—'}</td>
       <td><span class="conf conf-${s.confidence}">${s.confidence}</span></td>
     </tr>`).join('')}`;
+  scan($('table-c13'));
   bindRows('table-c13', state.specs.c13);
 }
 
@@ -286,8 +546,8 @@ function renderAssign(data) {
     <tr><td>${d.nucleus}</td><td>${d.name}</td><td>${d.hoseEntries.toLocaleString()}</td>
         <td>${d.spectra.toLocaleString()}</td><td>${d.file}</td></tr>`).join('');
   $('assignPanel').innerHTML = `
-    <h3>置信度总览</h3>
-    <p class="note">判据：${m.confidenceRule || '—'}</p>
+    <h3>证据强度总览</h3>
+    <p class="note">${tp('判据：{r}', { r: LZ(m.confidenceRule, m.confidenceRuleEn) || '—' })}</p>
     <table>
       <tr><th>谱图</th><th>信号数</th><th>高</th><th>中</th><th>低</th></tr>
       <tr><td>¹H</td><td>${cs.h1?.count ?? 0}</td><td>${cs.h1?.high ?? 0}</td>
@@ -301,13 +561,13 @@ function renderAssign(data) {
       ${dbRows}
     </table>
     <h3>方法</h3>
-    <p class="note">${m.method || ''}</p>
-    <p class="note">二维谱规则：${m.twoDRule || ''}</p>
+    <p class="note">${LZ(m.method, m.methodEn) || ''}</p>
+    <p class="note">${tp('二维谱规则：{r}', { r: LZ(m.twoDRule, m.twoDRuleEn) || '' })}</p>
     <h3>引用</h3>
-    <p class="note">${m.citation || ''}</p>
+    <p class="note">${LZ(m.citation, m.citationEn) || ''}</p>
     <h3>逐条信号匹配依据</h3>
     <table>
-      <tr><th>信号</th><th>δ (ppm)</th><th>HOSE 层</th><th>命中记录</th><th>σ</th><th>实测分布</th><th>置信度</th></tr>
+      <tr><th>信号</th><th>δ (ppm)</th><th>HOSE 层</th><th>命中记录</th><th>σ</th><th>实测分布</th><th>证据强度</th></tr>
       ${(data.h1 || []).map((s, i) => `<tr><td>H-${i + 1}</td><td>${s.delta.toFixed(2)}</td>
         <td>${s.level}</td><td>${s.ncs}</td><td>±${s.std}</td>
         <td>${s.observedRange ? s.observedRange.join('–') : '—'}</td>
@@ -317,7 +577,8 @@ function renderAssign(data) {
         <td>${s.observedRange ? s.observedRange.join('–') : '—'}</td>
         <td><span class="conf conf-${s.confidence}">${s.confidence}</span></td></tr>`).join('')}
     </table>
-    <p class="footnote">预测时间：${m.predictedAt || '—'}。低置信度表示数据库中相似化学环境样本稀少，需结合文献核对。</p>`;
+    <p class="footnote">${tp('预测时间：{t}。低证据强度表示数据库中相似化学环境样本稀少，需结合文献核对。', { t: m.predictedAt || '—' })}</p>`;
+  scan($('assignPanel'));
 }
 
 // ---------- 数据来源总览（模式三） ----------
@@ -327,7 +588,7 @@ async function renderAbout() {
   let libInfo = '';
   try {
     const h = await (await fetch('/api/health')).json();
-    libInfo = `<p class="note">内置化合物库：<b>${h.librarySize}</b> 个常见化合物（用于「谱图 → 结构」匹配）。</p>`;
+    libInfo = `<p class="note">${tp('内置化合物库：{n} 个常见化合物（用于「谱图 → 结构」匹配）。', { n: `<b>${h.librarySize}</b>` })}</p>`;
   } catch { /* 忽略 */ }
 
   const dbRows = m ? (m.databases || []).map((d) => `
@@ -336,53 +597,26 @@ async function renderAbout() {
 
   $('aboutPanel').innerHTML = `
     <h3>1. 化学位移预测：HOSE 码 + NMRShiftDB2</h3>
-    <p class="note">
-      HOSE（Hierarchically Ordered Spherical description of Environment）把每个原子的化学环境
-      按「由近及远的球壳」编码成字符串，数据库中每个 HOSE 码对应一批实测化学位移的统计量
-      （均值 mean、标准差 std、样本数 ncs、分布区间 min–max）。
-      预测时先查最完整的 HOSE 码，查不到就逐层剥掉最外壳再查，直到命中。
-      命中层数越深、样本越多，结果越可靠 —— 这正是「置信度」三档判据的来源。
-    </p>
+    <p class="note">${tb('about1')}</p>
     <table>
       <tr><th>核</th><th>数据库</th><th>HOSE 码条目</th><th>统计谱图数</th><th>库文件</th></tr>
       ${dbRows || '<tr><td colspan="5">（预测一次后显示实际库规模）</td></tr>'}
     </table>
-    <p class="note">
-      引用：NMRShiftDB2 — Steinbeck C. et al., <i>J. Chem. Inf. Model.</i>
-      （https://nmrshiftdb.nmr.uni-koeln.de）；HOSE 方法 — Bremser W., <i>Anal. Chim. Acta</i> 1978。
-      置信度判据：高 = HOSE≥4 层且命中记录≥10；中 = HOSE≥3 层且记录≥3；低 = 其余。
-    </p>
+    <p class="note">${tb('about2')}</p>
     ${libInfo}
 
     <h3>2. 二维谱：由分子连接表拓扑推导（非查表）</h3>
-    <p class="note">
-      HSQC = 一键 ¹J<sub>CH</sub>（键距 1）；HMBC = ²J/³J<sub>CH</sub>（键距 2–3）；
-      COSY = ³J<sub>HH</sub>（键距 3）。做法是在显式加氢后的分子图上做 BFS 求最短键距。
-      这是<b>拓扑规则</b>而非强度预测，因此只保证「可能出现的相关」，不保证实际一定能观测到
-      （例如 HMBC 中 ²J 常常很弱、COSY 中某些二面角下 ³J≈0）。
-    </p>
+    <p class="note">${tb('about3')}</p>
 
     <h3>3. 结构式图像识别：DECIMER Image Transformer</h3>
-    <p class="note">
-      DECIMER 是 CNN/ViT 编码器 + Transformer 解码器的端到端模型，直接把结构式图片「翻译」成 SMILES。
-      典型准确率：清晰排版的结构式 85–95%；手绘、低分辨率、含 Markush 结构或电荷/同位素标注的图会明显下降。
-      因此识别后<b>务必核对 SMILES</b> —— 本站会自动把识别结果填入输入框并出谱，方便你目视校验。
-    </p>
+    <p class="note">${tb('about4')}</p>
 
     <h3>4. 结构 → ChemDraw：CDXML 导出</h3>
-    <p class="note">
-      用 RDKit.js（WebAssembly）生成 2D 坐标，解析 molfile V2000 后按 ACS 标准键长 14.4 pt 缩放，
-      输出 ChemDraw XML（.cdxml），可直接用 ChemDraw 打开；需要 .cdx 时用 ChemDraw 另存即可。
-    </p>
+    <p class="note">${tb('about5')}</p>
 
     <h3>5. 谱图 → 结构：库检索（不是从头解析）</h3>
-    <p class="note">
-      流程：谱图图片 → 坐标轴标定 → 逐列像素拾峰 → 峰列表 → 与内置化合物库的 HOSE 预测谱逐一比对 → 排序。
-      打分：预测谱先按 0.25 ppm 合并成「峰包络」（避免 HOSE 把芳香氢过度拆分导致虚高），
-      再做一对一最优匹配；未匹配的观测峰罚 1.5×tol，未匹配的预测包络罚 0.8×tol；
-      分数 = 100·max(0, 1 − 平均代价/(2·tol))，¹H tol=0.50 ppm、¹³C tol=3.0 ppm。
-      <b>局限：若真实化合物不在库中，排名第一的也必然是错的。</b>
-    </p>`;
+    <p class="note">${tb('about6')}</p>`;
+  scan($('aboutPanel'));
 }
 
 // ---------- Tab ----------
@@ -434,6 +668,7 @@ $('specFileInput').addEventListener('change', (e) => {
 
 function loadSpectrumImage(file) {
   if (!file) return;
+  state.lastSpecFile = file;
   const reader = new FileReader();
   reader.onload = () => {
     const img = new Image();
@@ -457,7 +692,7 @@ function loadSpectrumImage(file) {
       state.peaks = [];
       renderPeakTable();
       $('specStatus').className = 'status';
-      $('specStatus').textContent = `已载入谱图（${w}×${h}）。请点「开始标定」并点选两个已知化学位移位置。`;
+      $('specStatus').textContent = tp('已载入谱图（{w}×{h}）。请点「开始标定」并点选两个已知化学位移位置。', { w, h });
     };
     img.src = reader.result;
   };
@@ -468,13 +703,13 @@ function loadSpectrumImage(file) {
 $('calibBtn').addEventListener('click', () => {
   if (!specImage) {
     $('specStatus').className = 'status error';
-    $('specStatus').textContent = '请先上传谱图图片';
+    $('specStatus').textContent = t('请先上传谱图图片');
     return;
   }
   calibrating = true;
   state.calib = [];
   $('specStatus').className = 'status';
-  $('specStatus').textContent = '标定中：请点击第一个点（对应「点 A」的 ppm 值）';
+  $('specStatus').textContent = t('标定中：请点击第一个点（对应「点 A」的 ppm 值）');
   redrawSpecCanvas();
 });
 
@@ -486,18 +721,18 @@ specCanvas.addEventListener('click', (e) => {
     state.calib.push({ x, dpr: window.devicePixelRatio || 1 });
     if (state.calib.length === 1) {
       $('specStatus').className = 'status';
-      $('specStatus').textContent = `已取点 A（x=${x.toFixed(0)}px，δ=${$('calibA').value}）。请点击第二个点。`;
+      $('specStatus').textContent = tp('已取点 A（x={x}px，δ={v}）。请点击第二个点。', { x: x.toFixed(0), v: $('calibA').value });
     } else if (state.calib.length >= 2) {
       calibrating = false;
       $('specStatus').className = 'status';
-      $('specStatus').textContent = `标定完成：A=${$('calibA').value} ppm，B=${$('calibB').value} ppm。可点「自动拾峰」。`;
+      $('specStatus').textContent = tp('标定完成：A={a} ppm，B={b} ppm。可点「自动拾峰」。', { a: $('calibA').value, b: $('calibB').value });
     }
     redrawSpecCanvas();
   } else if (state.scanRegion) {
     // 单击清除框选
     state.scanRegion = null;
     $('specStatus').className = 'status';
-    $('specStatus').textContent = '已恢复整图扫描';
+    $('specStatus').textContent = t('已恢复整图扫描');
     redrawSpecCanvas();
   }
 });
@@ -527,7 +762,7 @@ window.addEventListener('mouseup', (e) => {
       y1: Math.min(dragRegion.y1, dragRegion.y2), y2: Math.max(dragRegion.y1, dragRegion.y2),
     };
     $('specStatus').className = 'status';
-    $('specStatus').textContent = `扫描区域已设为 (${state.scanRegion.x1.toFixed(0)},${state.scanRegion.y1.toFixed(0)})–(${state.scanRegion.x2.toFixed(0)},${state.scanRegion.y2.toFixed(0)})，可点「自动拾峰」。再次单击画布可恢复整图。`;
+    $('specStatus').textContent = tp('扫描区域已设为 ({x1},{y1})–({x2},{y2})，可点「自动拾峰」。再次单击画布可恢复整图。', { x1: state.scanRegion.x1.toFixed(0), y1: state.scanRegion.y1.toFixed(0), x2: state.scanRegion.x2.toFixed(0), y2: state.scanRegion.y2.toFixed(0) });
   }
   dragRegion = null;
   redrawSpecCanvas();
@@ -537,7 +772,7 @@ $('calibClear').addEventListener('click', () => {
   state.calib = [];
   calibrating = false;
   $('specStatus').className = 'status';
-  $('specStatus').textContent = '已清除标定';
+  $('specStatus').textContent = t('已清除标定');
   redrawSpecCanvas();
 });
 
@@ -602,21 +837,27 @@ $('pickBtn').addEventListener('click', () => {
   const m = calibMap();
   if (!m) {
     $('specStatus').className = 'status error';
-    $('specStatus').textContent = '请先完成坐标轴标定（点两个已知化学位移的位置）';
+    $('specStatus').textContent = t('请先完成坐标轴标定（点两个已知化学位移的位置）');
     return;
   }
   if (!specImageData) return;
   const peaks = detectPeaks(specImageData, specCanvas, +$('pickSens').value, m);
   if (!peaks.length) {
     $('specStatus').className = 'status warn';
-    $('specStatus').textContent = '未检测到峰 —— 可降低灵敏度重试、用鼠标框选谱图主体区域，或直接手工录入峰位';
+    $('specStatus').textContent = t('未检测到峰 —— 可降低灵敏度重试、用鼠标框选谱图主体区域，或直接手工录入峰位');
     return;
   }
-  state.peaks = peaks.map((p) => ({ delta: +p.ppm.toFixed(2), integral: 1, _x: p.x }));
+  state.peaks = peaks.map((p) => ({
+    delta: +p.ppm.toFixed(2), integral: 1, _x: p.x,
+    sub: p.sub || 1,
+    range: p.sub > 1 ? [+p.ppmFrom.toFixed(2), +p.ppmTo.toFixed(2)] : null,
+  }));
   renderPeakTable();
   redrawSpecCanvas();
+  const multi = peaks.filter((p) => p.sub > 1).length;
   $('specStatus').className = 'status';
-  $('specStatus').textContent = `拾到 ${peaks.length} 个峰。请核对峰位并填写积分，然后点「匹配结构」。`;
+  $('specStatus').textContent = tp('拾到 {n} 个峰。请核对峰位并填写积分，然后点「匹配结构」。', { n: peaks.length })
+    + (multi ? tp('（其中 {m} 组为多重峰，已按峰中心合并）', { m: multi }) : '');
 });
 
 $('pickClear').addEventListener('click', () => {
@@ -676,6 +917,42 @@ function detectPeaks(imgData, canvas, sensPct, map) {
   for (let cx = 0; cx < colW; cx++) {
     if (colCnt[cx] > rowH * 0.85) { colIsLine[cx] = 1; continue; }
     if (ink[cx] && ink[colW + cx]) colIsLine[cx] = 1; // 触及区域顶部的竖线（边框/网格）
+  }
+
+  // ---- 局部放大图（inset）屏蔽 ----
+  // 放大图是一个带边框的小方框：框线是长度占 12%–65% 宽、仅 1–3 px 厚的横线，
+  // 上下两条平行、x 范围几乎重合。落在框内的墨迹属于放大谱，不参与主谱拾峰，
+  // 否则它会顶替该列的最顶端墨迹，在曲线上造成一个假宽带。
+  const runsByRow = [];
+  for (let cy = 0; cy < rowH; cy++) {
+    if (rowCnt[cy] < colW * 0.12) continue;
+    let st = -1;
+    for (let cx = 0; cx <= colW; cx++) {
+      const on = cx < colW && ink[cy * colW + cx];
+      if (on && st < 0) st = cx;
+      if (!on && st >= 0) {
+        const len = cx - st;
+        if (len >= colW * 0.12 && len <= colW * 0.65) runsByRow.push({ row: cy, s: st, e: cx - 1, len });
+        st = -1;
+      }
+    }
+  }
+  const boxOpen = [];
+  const insetBoxes = [];
+  for (const r of runsByRow) {
+    const hit = boxOpen.findIndex((o) => r.row - o.row >= 18
+      && Math.min(o.e, r.e) - Math.max(o.s, r.s) > Math.min(o.len, r.len) * 0.8);
+    if (hit >= 0) {
+      const o = boxOpen[hit];
+      insetBoxes.push({ s: Math.max(o.s, r.s), e: Math.min(o.e, r.e), top: o.row, bot: r.row });
+      boxOpen.splice(hit, 1);
+    } else boxOpen.push(r);
+  }
+  for (const b of insetBoxes) {
+    for (let cy = Math.max(0, b.top); cy <= Math.min(rowH - 1, b.bot); cy++) {
+      for (let cx = b.s; cx <= b.e; cx++) ink[cy * colW + cx] = 0;
+    }
+    for (let cx = Math.max(0, b.s); cx <= Math.min(colW - 1, b.e); cx++) colIsLine[cx] = 1;
   }
 
   // 基线 = 最下方的「整行贯通线」（坐标轴），其下方的刻度数字、轴标题全部排除
@@ -758,16 +1035,38 @@ function detectPeaks(imgData, canvas, sensPct, map) {
   }
   if (run && colW - run.start >= 2) out.push({ x: x1 + run.best, height: run.bestH });
 
-  // 合并过近的峰（<3 px）
-  const merged = [];
+  // ---- 多重峰合并 ----
+  // 同一天线内的多个子峰（三重峰、双二重峰）应记作一个峰位，取强度加权中心。
+  // 合并窗口由标定换算：0.06 ppm 对应的像素数，夹在 3–10 px 之间；
+  // 太小的窗口会把一个三重峰拆成三行，太大的窗口会把相邻的两个峰粘在一起。
+  // 两个条件同时成立才合并：位移差 ≤ 0.05 ppm（真实 J 耦合的量级），像素差 ≤ 30 px
+  // （防止放大到 1 ppm 满屏时把两个独立信号粘在一起）。只看像素会在不同缩放下误判。
+  const MERGE_PPM = 0.05, MERGE_PX_MAX = 30;
+  const groups = [];
   for (const p of out) {
-    const last = merged[merged.length - 1];
-    if (last && p.x - last.x < 3) { if (p.height > last.height) merged[merged.length - 1] = p; }
-    else merged.push(p);
+    const last = groups[groups.length - 1];
+    if (last) {
+      const prev = last[last.length - 1];
+      const dppm = Math.abs(xToPpm(map, p.x) - xToPpm(map, prev.x));
+      if (p.x - prev.x <= MERGE_PX_MAX && dppm <= MERGE_PPM) { last.push(p); continue; }
+    }
+    groups.push([p]);
   }
-
-  return merged
-    .map((p) => ({ x: p.x, height: p.height, ppm: xToPpm(map, p.x) }))
+  return groups.map((g) => {
+    const wsum = g.reduce((a, p) => a + p.height, 0) || 1;
+    const xc = g.reduce((a, p) => a + p.x * p.height, 0) / wsum;
+    const ppm = xToPpm(map, xc);
+    const hi = xToPpm(map, g[0].x);          // 位移大的一端（x 小）
+    const lo = xToPpm(map, g[g.length - 1].x);
+    return {
+      x: Math.round(xc),
+      height: Math.max(...g.map((p) => p.height)),
+      ppm,
+      sub: g.length,                          // 子峰数：>1 说明是多重峰
+      ppmFrom: Math.max(hi, lo),
+      ppmTo: Math.min(hi, lo),
+    };
+  })
     .filter((p) => isFinite(p.ppm))
     .sort((a, b) => b.ppm - a.ppm);
 }
@@ -775,27 +1074,29 @@ function detectPeaks(imgData, canvas, sensPct, map) {
 // ---- 峰列表编辑 ----
 
 function renderPeakTable() {
-  const t = $('peakTable');
+  const tbl = $('peakTable');
   if (!state.peaks.length) {
-    t.innerHTML = '<tr><th>δ (ppm)</th><th>积分</th><th>操作</th></tr>'
+    tbl.innerHTML = '<tr><th>δ (ppm)</th><th>积分</th><th>操作</th></tr>'
       + '<tr><td colspan="3" class="empty">尚无峰位 —— 自动拾峰，或点「+ 添加一行」手工录入</td></tr>';
+    scan(tbl);
     return;
   }
-  t.innerHTML = `
+  tbl.innerHTML = `
     <tr><th>δ (ppm)</th><th>积分</th><th>操作</th></tr>
     ${state.peaks.map((p, i) => `<tr>
       <td><input type="number" step="0.01" value="${p.delta}" data-i="${i}" class="pk-delta"></td>
       <td><input type="number" step="1" min="1" value="${p.integral}" data-i="${i}" class="pk-int"></td>
       <td><button class="linkbtn" data-del="${i}">删除</button></td>
     </tr>`).join('')}`;
-  t.querySelectorAll('.pk-delta').forEach((el) => el.addEventListener('change', (e) => {
+  scan(tbl);
+  tbl.querySelectorAll('.pk-delta').forEach((el) => el.addEventListener('change', (e) => {
     state.peaks[+e.target.dataset.i].delta = parseFloat(e.target.value) || 0;
     redrawSpecCanvas();
   }));
-  t.querySelectorAll('.pk-int').forEach((el) => el.addEventListener('change', (e) => {
+  tbl.querySelectorAll('.pk-int').forEach((el) => el.addEventListener('change', (e) => {
     state.peaks[+e.target.dataset.i].integral = Math.max(1, parseInt(e.target.value, 10) || 1);
   }));
-  t.querySelectorAll('[data-del]').forEach((el) => el.addEventListener('click', (e) => {
+  tbl.querySelectorAll('[data-del]').forEach((el) => el.addEventListener('click', (e) => {
     state.peaks.splice(+e.target.dataset.del, 1);
     renderPeakTable();
     redrawSpecCanvas();
@@ -813,9 +1114,9 @@ $('matchBtn').addEventListener('click', async () => {
   if (!state.peaks.length) return alert('请先拾峰或手工录入至少一个峰位');
   const btn = $('matchBtn');
   btn.disabled = true;
-  btn.textContent = '匹配中…';
+  btn.textContent = t('匹配中…');
   $('matchStatus').className = 'status';
-  $('matchStatus').textContent = '正在与化合物库比对…';
+  $('matchStatus').textContent = t('正在与化合物库比对…');
   try {
     const r = await fetch('/api/library/match', {
       method: 'POST',
@@ -828,14 +1129,15 @@ $('matchBtn').addEventListener('click', async () => {
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
+    state.lastMatch = d;
     renderMatchResult(d);
-    $('matchStatus').textContent = `已在 ${d.librarySize} 个化合物中完成比对`;
+    $('matchStatus').textContent = tp('已在 {n} 个化合物中完成比对', { n: d.librarySize });
   } catch (e) {
     $('matchStatus').className = 'status error';
-    $('matchStatus').textContent = '匹配失败：' + e.message;
+    $('matchStatus').textContent = t('匹配失败：') + e.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = '⑤ 匹配结构';
+    btn.textContent = t('⑤ 匹配结构');
   }
 });
 
@@ -844,18 +1146,17 @@ function renderMatchResult(d) {
   const best = d.candidates[0]?.score || 0;
   box.innerHTML = `
     <div class="verdict ${best >= 85 ? 'ok' : best >= 60 ? 'mid' : 'low'}">
-      <b>匹配结论：</b>${d.verdict}
+      <b>匹配结论：</b>${LZ(d.verdict, d.verdictEn)}
     </div>
-    <p class="note">打分参数：¹H 容差 ${d.tolerance.h1} ppm · ¹³C 容差 ${d.tolerance.c13} ppm ·
-       预测峰包络合并阈值 ${d.clusterThreshold.h1} ppm</p>
+    <p class="note">${tp('打分参数：¹H 容差 {a} ppm · ¹³C 容差 {b} ppm · 预测峰包络合并阈值 {c} ppm', { a: d.tolerance.h1, b: d.tolerance.c13, c: d.clusterThreshold.h1 })}</p>
     <div class="candidates">
       ${d.candidates.map((c, i) => `
         <div class="candidate ${i === 0 ? 'first' : ''}">
           <div class="cand-head">
             <span class="rank">#${i + 1}</span>
-            <span class="cname">${c.cn || c.name}</span>
+            <span class="cname">${(window.I18N && window.I18N.lang === 'en') ? (c.name || c.cn) : (c.cn || c.name)}</span>
             <span class="cform">${c.formula}</span>
-            <span class="score">${c.score} 分</span>
+            <span class="score">${tp('{s} 分', { s: c.score })}</span>
             ${c.formulaMatch ? '<span class="badge ok">分子式一致</span>' : ''}
             ${c.score1H != null ? `<span class="subscore">¹H ${c.score1H}</span>` : ''}
             ${c.score13C != null ? `<span class="subscore">¹³C ${c.score13C}</span>` : ''}
@@ -873,12 +1174,13 @@ function renderMatchResult(d) {
                   <td>${p.integral ?? ''}H</td>
                 </tr>`).join('')}
               </table>
-              <p class="note">未匹配观测峰 ${c.unmatchedObserved} 个 · 未匹配预测包络 ${c.unmatchedPredicted} 个</p>
+              <p class="note">${tp('未匹配观测峰 {a} 个 · 未匹配预测包络 {b} 个', { a: c.unmatchedObserved, b: c.unmatchedPredicted })}</p>
               <button class="secondary small" data-use="${encodeURIComponent(c.smiles)}">载入此结构 → 预测谱图</button>
             </div>
           </div>
         </div>`).join('')}
     </div>`;
+  scan(box);
 
   box.querySelectorAll('[data-use]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -888,5 +1190,45 @@ function renderMatchResult(d) {
     });
   });
 }
+
+// ============================ 云端保存 ============================
+
+/** 供云端记录「载入」时回填峰列表 */
+window.__setPeaks = (peaks) => {
+  state.peaks = peaks.map((p) => ({ delta: +p.delta, integral: p.integral || 1 }));
+  renderPeakTable();
+  if (specImage) redrawSpecCanvas();
+};
+
+$('saveForward').addEventListener('click', () => {
+  const d = state.result;
+  if (!d) return alert('请先预测一次，再保存到云端');
+  const h1 = d.h1 || [], c13 = d.c13 || [];
+  window.SpectraCloud?.saveRecord({
+    kind: 'forward',
+    title: d.formula || state.smiles || t('未命名结构'),
+    smiles: state.smiles,
+    formula: d.formula || null,
+    source: 'predict',
+    summary: tp('¹H {a} 组信号 · ¹³C {b} 组信号', { a: h1.length, b: c13.length }),
+    payload: { smiles: state.smiles, formula: d.formula, h1, c13 },
+    file: state.lastOcrFile,
+  });
+});
+
+$('saveReverse').addEventListener('click', () => {
+  if (!state.peaks.length) return alert('请先拾峰或手工录入峰位');
+  const best = state.lastMatch?.candidates?.[0];
+  window.SpectraCloud?.saveRecord({
+    kind: 'reverse',
+    title: best ? `${best.cn || best.name}（${best.formula}）` : tp('{n} 个峰的谱图解析', { n: state.peaks.length }),
+    smiles: best?.smiles || null,
+    formula: $('matchFormula').value.trim() || best?.formula || null,
+    source: 'spectrum',
+    summary: tp('{n} 个观测峰', { n: state.peaks.length }) + (best ? tp(' · 最佳匹配 {s} 分', { s: best.score }) : ''),
+    payload: { peaks: state.peaks, formula: $('matchFormula').value.trim(), top: state.lastMatch?.candidates?.[0] || null },
+    file: state.lastSpecFile,
+  });
+});
 
 renderPeakTable();
