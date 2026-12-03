@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Spectra-Web · 波谱分析工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%A7%AA%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,8 +14,11 @@
   <nav class="modes">
     <button class="mode active" data-mode="forward">① 结构 → 谱图</button>
     <button class="mode" data-mode="reverse">② 谱图 → 结构</button>
-    <button class="mode" data-mode="about">③ 数据来源与方法</button>
+    <button class="mode" data-mode="cloud">③ 我的云端记录</button>
+    <button class="mode" data-mode="about">④ 数据来源与方法</button>
+    <button id="langToggle" class="lang-toggle" title="中文 / English">English</button>
   </nav>
+  <div id="userBar" class="user-bar"></div>
 </header>
 
 <!-- ===================== 模式一：结构 → 谱图 ===================== -->
@@ -29,10 +33,24 @@
         <input type="file" id="fileInput" accept="image/*" hidden>
         <img id="pastePreview" alt="截图预览" hidden>
       </div>
+      <p class="hint">截图建议：只框住结构式本身，四周留白与页边会被自动裁掉；图像过小会自动放大到 640 px 以上再识别。</p>
       <p id="recogStatus" class="status"></p>
       <details id="recognizerSettings" class="recognizer-settings">
-        <summary>⚙ 识别服务设置（在线版接入自建识别服务）</summary>
-        <p class="hint">填入可公网访问的 DECIMER 服务地址（内网穿透或云服务器上的 <code>decimer_service.py</code>），保存后本页即可截屏识别。留空并保存表示清除。</p>
+        <summary>⚙ 识别服务设置（云端共享 / 自建接入）</summary>
+        <p class="hint">
+          优先使用<b>云端共享的识别服务</b>：任何登录用户都可以把自己跑起来的 DECIMER 服务地址共享出来，
+          其他人打开本页会<b>自动接入</b>，无需任何配置即可截屏识别。也可以自己填写地址。
+        </p>
+        <div class="cloud-recog">
+          <label style="flex:1">云端共享列表：
+            <select id="cloudRecognizer"><option value="">（读取中…）</option></select>
+          </label>
+          <button id="useCloudRecognizer" class="secondary small">使用所选</button>
+          <button id="shareRecognizer" class="secondary small">共享我的地址</button>
+        </div>
+        <p id="cloudRecogStatus" class="status"></p>
+        <hr>
+        <p class="hint">自建地址：填入可公网访问的 DECIMER 服务地址（内网穿透或云服务器上的 <code>decimer_service.py</code>）。留空并保存表示清除。</p>
         <input type="text" id="recognizerUrl" placeholder="https://your-server.example.com/predict" spellcheck="false">
         <div class="settings-actions">
           <button id="saveRecognizer" class="secondary">保存并测试连接</button>
@@ -73,6 +91,32 @@
     <div class="result-header">
       <h2>③ 预测结果</h2>
       <span class="hint">滚轮缩放 · 拖拽平移 · 双击复位 · 悬停看数值 · 点峰表行可定位</span>
+      <button id="saveForward" class="secondary small">☁ 保存到云端</button>
+    </div>
+
+    <div class="annot-bar">
+      <label>核磁频率
+        <select id="nmrFreq">
+          <option value="300">300</option><option value="400">400</option>
+          <option value="500">500</option><option value="600" selected>600</option>
+          <option value="700">700</option><option value="800">800</option>
+        </select> MHz
+      </label>
+      <label>溶剂
+        <select id="nmrSolvent">
+          <option value="CDCl₃" selected>CDCl₃</option>
+          <option value="DMSO-d₆">DMSO-d₆</option>
+          <option value="D₂O">D₂O</option>
+          <option value="CD₃OD">CD₃OD</option>
+          <option value="CD₃CN">CD₃CN</option>
+          <option value="丙酮-d₆">丙酮-d₆</option>
+          <option value="C₆D₆">C₆D₆</option>
+          <option value="THF-d₈">THF-d₈</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="optDeltaLabels"> 峰位标注</label>
+      <label class="chk"><input type="checkbox" id="optIntegral" checked> 积分曲线</label>
+      <span class="hint">频率与溶剂用于谱图标注；化学位移由经验库推算，非实测</span>
     </div>
 
     <div class="tabs">
@@ -156,6 +200,9 @@
       <button id="matchBtn" class="primary small">⑤ 匹配结构</button>
     </div>
     <p id="matchStatus" class="status"></p>
+    <div class="calib-row">
+      <button id="saveReverse" class="secondary small">☁ 保存本次解析到云端</button>
+    </div>
     <div id="matchResult"></div>
     <p class="footnote">
       本模块是<b>库检索</b>，不是从头解析结构：它把输入的峰位与内置化合物库的 HOSE 预测谱逐一比对后排序。
@@ -165,7 +212,23 @@
   </section>
 </main>
 
-<!-- ===================== 模式三：数据来源与方法 ===================== -->
+<!-- ===================== 模式三：我的云端记录 ===================== -->
+<main id="mode-cloud" class="mode-page" hidden>
+  <section class="panel wide">
+    <h2>☁ 我的云端记录</h2>
+    <p class="note">
+      记录在 WorkBuddy 云数据库中按账号隔离（行级安全策略保证只能看到自己的数据），
+      原图存在云存储中并以短时效签名 URL 显示。换一台设备登录后仍能继续。
+    </p>
+    <div class="calib-row">
+      <button id="refreshHistory" class="secondary small">刷新</button>
+      <span id="historyStatus" class="status"></span>
+    </div>
+    <div id="historyList"></div>
+  </section>
+</main>
+
+<!-- ===================== 模式四：数据来源与方法 ===================== -->
 <main id="mode-about" class="mode-page" hidden>
   <section class="panel wide">
     <h2>数据来源与预测方法（可追溯）</h2>
@@ -177,7 +240,34 @@
   <span>架构说明见 docs/ARCHITECTURE.md · 路线对比见 docs/ROADMAP.md · 数据来源：NMRShiftDB2 / DECIMER / RDKit / OpenChemLib</span>
 </footer>
 
+<!-- ===================== 登录框 ===================== -->
+<div id="authModal" class="modal" hidden>
+  <div class="modal-box">
+    <h3>登录 / 注册</h3>
+    <p class="note">登录后可保存预测记录、谱图解析与识别结果，并共享自己的结构识别服务给别人使用。</p>
+
+    <label>手机号
+      <input type="tel" id="authPhone" placeholder="11 位手机号" maxlength="11" spellcheck="false">
+    </label>
+    <p id="authPhoneError" class="status error"></p>
+    <div class="calib-row">
+      <input type="text" id="authCode" placeholder="6 位短信验证码" maxlength="6" spellcheck="false">
+      <button id="authSendCode" class="secondary small" type="button">获取验证码</button>
+    </div>
+    <button id="authSubmit" class="primary small" type="button">登录 / 注册</button>
+
+    <div class="auth-divider">或</div>
+    <button id="authWechat" class="secondary full">微信登录</button>
+
+    <p id="authMsg" class="status"></p>
+    <button id="authClose" class="linkbtn">稍后再说</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="spectra.js"></script>
+<script src="i18n.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

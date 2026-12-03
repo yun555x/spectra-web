@@ -6,3 +6,11 @@ data/*.json
 !data/*.json.gz
 _tmp_upload.png
 config/
+
+# --- 公开发布用 ---
+cloudflared.exe
+tools/
+shots/
+*.zip
+.DS_Store
+Thumbs.db

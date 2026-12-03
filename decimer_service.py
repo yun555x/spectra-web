@@ -23,6 +23,16 @@ from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
+
+# 允许浏览器直连（在线版「共享识别服务」会从前端直接 POST 到本服务）
+@app.after_request
+def _allow_cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return resp
+
+
 _predictor = None
 
 
@@ -34,8 +44,10 @@ def get_predictor():
     return _predictor
 
 
-@app.route("/predict", methods=["POST"])
+@app.route("/predict", methods=["POST", "OPTIONS"])
 def predict():
+    if request.method == "OPTIONS":
+        return ("", 204)
     data = request.get_json(force=True, silent=True) or {}
     image_b64 = data.get("image")
     if not image_b64:
