@@ -1,0 +1,19 @@
+# Render blueprint for the overseas mirror of Spectra-Web.
+# The mirror runs the full application; screenshot recognition is delegated to a
+# DECIMER instance reachable from outside mainland China (Hugging Face Space).
+services:
+  - type: web
+    name: spectra-web-mirror
+    runtime: node
+    plan: starter            # free instances sleep after 15 min; reviewers would wait ~50 s
+    region: oregon           # or frankfurt; pick the one closest to your readers
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DECIMER_REMOTE_URL
+        sync: false          # set in the Render dashboard: https://<space>.hf.space/predict
+      - key: DECIMER_TIMEOUT_MS
+        value: "180000"

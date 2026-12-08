@@ -4,7 +4,8 @@
 undergraduate spectroscopy teaching: structure → predicted ¹H / ¹³C / HSQC / HMBC / COSY
 spectra → structure, with a traceable evidence chain behind every predicted signal.
 
-Live demo: <https://nmr.chemspectra.top>
+Live demo: <https://nmr.chemspectra.top>  
+Mirror for readers outside mainland China: see `docs/OVERSEAS-MIRROR.md`.
 
 ---
 
@@ -48,7 +49,7 @@ src/library.js       186 built-in teaching compounds
 public/              front end (vanilla JS + Canvas, no framework)
 data/                NMRShiftDB2 statistics (source of every predicted shift)
 hf-space/            deployment files for the cloud recognizer (optional)
-docs/                architecture, tunnel setup, delivery roadmap
+docs/                architecture, tunnel setup, delivery roadmap, overseas mirror
 ```
 
 ## Data
