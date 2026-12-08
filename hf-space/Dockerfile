@@ -20,8 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Weights are baked in (DECIMER normally downloads from zenodo.org, unreachable here):
-# with PYSTOW_HOME=/app/models, pystow.join("DECIMER-V2") resolves to /app/models/DECIMER-V2
+# Weights live under /app/models and are fetched during the build, where the builder can
+# reach zenodo.org. If that call fails the build still succeeds and the first request
+# downloads them instead, which is slower but does not break the deployment.
 ENV PIP_NO_CACHE_DIR=1 \
     PYSTOW_HOME=/app/models \
     MPLCONFIGDIR=/tmp/mpl \
@@ -31,10 +32,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py .
-COPY models /app/models
+
+RUN python -c "from decimer import DECIMER; DECIMER()" \
+    || echo "weight warm-up skipped; the model will download on the first request"
 
 EXPOSE 7860
 
-# ModelScope probes port 7860; one worker, because the DECIMER model is about 1 GB
-# and extra workers would load it again
+# One worker: the model is about 1 GB, extra workers would load it again.
 CMD ["gunicorn", "-b", "0.0.0.0:7860", "-w", "1", "--threads", "4", "-t", "300", "app:app"]
