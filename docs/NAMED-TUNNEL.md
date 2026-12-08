@@ -1,70 +1,77 @@
-# 命名隧道 + 自有域名：让识别服务地址永久固定
+# Named tunnel plus your own domain: a recognizer address that never changes
 
-## 为什么要这样做
+## Why this is needed
 
-实测（2026-10-19，国内校园网）：
+Measured on 2026-10-19 from a campus network in mainland China:
 
-| 域名 | 国内直连 |
+| Domain | Direct access from China |
 |---|---|
-| `*.trycloudflare.com`（快速隧道） | ❌ 被阻断（DNS 能解析，IP 层不通） |
-| `workers.dev` | ❌ 被阻断 |
-| `www.cloudflare.com` / 自定义域名 | ✅ 正常 |
+| `*.trycloudflare.com` (quick tunnel) | blocked (DNS resolves, IP layer does not) |
+| `workers.dev` | blocked |
+| `www.cloudflare.com` and custom domains | works normally |
 
-所以只要把隧道挂在**自己的域名**下，地址就既能固定、又能直连。
+Attaching the tunnel to **your own domain** therefore gives an address that is both permanent and
+directly reachable.
 
-## 三步走
+## Three steps
 
-### 第 1 步：买域名（约 ¥9–30 首年，需实名）
+### Step 1: buy a domain (about ¥9–30 for the first year; real-name registration required in China)
 
-推荐（任选其一）：
+Any of these work:
 
-- **阿里云万网**：`wanwang.aliyun.com` → 搜 `.top` / `.xyz` / `.icu`，首年常 ¥9–15
-- **腾讯云**：`dnspod.cloud.tencent.com` → 同类后缀价格接近
-- **Namesilo / Cloudflare Registrar**：免实名，价格透明（`$` 结算），但国内访问体验差别不大
+- **Alibaba Cloud (Wanwang)**: `wanwang.aliyun.com`, search for `.top`, `.xyz` or `.icu`, often
+  ¥9–15 for the first year.
+- **Tencent Cloud**: `dnspod.cloud.tencent.com`, similar prices.
+- **NameSilo or Cloudflare Registrar**: no real-name requirement, transparent pricing in USD, and
+  access from China is about the same.
 
-> 选 `.top` / `.xyz` 最便宜；`.com` 一般 ¥55–70/年。**不要买需要备案才能解析的奇怪后缀**——
-> 我们要把 DNS 交给 Cloudflare，不涉及国内服务器备案。
+> `.top` and `.xyz` are the cheapest; `.com` runs ¥55–70 a year. Avoid suffixes that require an ICP
+> filing before DNS resolves: the DNS will live at Cloudflare, with no server in mainland China.
 >
-> 国内注册商需**个人实名认证**（上传身份证，通常 30 分钟到 1 个工作日生效）。
+> Chinese registrars require **real-name verification** (upload an ID; usually 30 minutes to one
+> working day).
 
-### 第 2 步：把域名接入 Cloudflare（免费套餐即可）
+### Step 2: add the domain to Cloudflare (the free plan is enough)
 
-1. 注册/登录 `dash.cloudflare.com` → **Add a site** → 输入你的域名
-2. 选 **Free** 套餐
-3. Cloudflare 会扫出原有 DNS 记录，直接 **Continue**
-4. 它会给你两个 NS 地址（如 `xxx.ns.cloudflare.com`）→ 去你的注册商后台把 **Nameserver 改成这两个**
-5. 回到 Cloudflare 点 **Done, check nameservers**，状态变成 **Active** 即可
-   （一般 10 分钟，最长可能 24 小时）
+1. Sign in at `dash.cloudflare.com`, choose **Add a site**, and enter the domain.
+2. Select the **Free** plan.
+3. Cloudflare scans the existing DNS records; choose **Continue**.
+4. It gives you two nameservers such as `xxx.ns.cloudflare.com`; set them at your registrar.
+5. Back in Cloudflare, choose **Done, check nameservers** and wait for the status to become
+   **Active** (usually 10 minutes, at most 24 hours).
 
-### 第 3 步：一键配置隧道
+### Step 3: configure the tunnel
 
-双击 `setup-named-tunnel.cmd`，按提示输入 `ocr.你的域名.com`，脚本会自动完成：
+Double-click `setup-named-tunnel.cmd` and enter `ocr.your-domain.com` when prompted. The script
+performs five steps:
 
 ```
-[1/5] 检查 Cloudflare 授权    （已授权则跳过，否则开浏览器登录）
-[2/5] 创建隧道 spectra-ocr
-[3/5] 绑定 DNS：ocr.你的域名.com → 隧道
-[4/5] 生成 ~/.cloudflared/config.yml 与 config/tunnel-*.txt
-[5/5] 启动守护，地址写回网站云端共享表
+[1/5] check Cloudflare authorisation  (skip if already authorised; otherwise open a browser)
+[2/5] create the tunnel spectra-ocr
+[3/5] bind DNS: ocr.your-domain.com -> tunnel
+[4/5] write ~/.cloudflared/config.yml and config/tunnel-*.txt
+[5/5] start the daemon and write the address back to the shared cloud table
 ```
 
-之后识别地址**永久固定**为 `https://ocr.你的域名.com/predict`。
+The recognizer address is then **permanently fixed** at `https://ocr.your-domain.com/predict`.
 
-## 开机自启
+## Autostart
 
-双击 `install-autostart.cmd`（`uninstall-autostart.cmd` 取消）。
-守护脚本检测到 `config/tunnel-name.txt` + `config/tunnel-url.txt` 存在时，
-会自动改用命名隧道模式（`cloudflared tunnel run spectra-ocr`），不再用快速隧道。
+Run `install-autostart.cmd` to enable it and `uninstall-autostart.cmd` to remove it. When the
+daemon finds `config/tunnel-name.txt` and `config/tunnel-url.txt`, it switches from a quick tunnel
+to the named one (`cloudflared tunnel run spectra-ocr`).
 
-## 验证
+## Verify
 
 ```bash
-curl https://ocr.你的域名.com/health     # 应返回 {"status":"ok"}
+curl https://ocr.your-domain.com/health     # should return {"status":"ok"}
 ```
 
-然后在网站「识别服务设置」里应看到「● 在线」，或者直接粘贴一张结构式截图试试。
+The recognizer settings in the website should then show **● Online**; otherwise paste a structure
+screenshot and try.
 
-## 备选：免费域名
+## Fallback: a free domain
 
-实在不想花钱可以用 DigitalPlat FreeDomain（`dpdns.org`，免费、支持 Cloudflare NS）。
-缺点是这类免费域名随时可能被回收，不适合长期共享给别人用。
+If cost is the only obstacle, DigitalPlat FreeDomain (`dpdns.org`) is free and supports Cloudflare
+nameservers. Such domains can be reclaimed without notice, so they are unsuitable for sharing with
+others over the long term.

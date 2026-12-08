@@ -1,5 +1,6 @@
-// NMR 预测核心模块：SMILES -> 1H/13C 化学位移 + HSQC/HMBC/COSY 相关峰
-// 方法：HOSE 码查库（nmr-predictor + NMRShiftDB2），二维相关由分子连接表推导
+// NMR prediction core: SMILES -> 1H/13C shifts plus HSQC/HMBC/COSY cross-peaks
+// Method: HOSE code lookup (nmr-predictor + NMRShiftDB2); 2D correlations come from the
+// molecular connection table, not from a table lookup
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

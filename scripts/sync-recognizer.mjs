@@ -1,18 +1,18 @@
 // ============================================================================
-// 识别服务守护 + 地址自动同步（长期方案，无需域名）
+// Recognizer daemon with automatic address sync (no domain required)
 //
-// 作用：本机一直跑着 DECIMER 识别服务和 Cloudflare 快速隧道；隧道地址每次启动
-//       都会变，本脚本会自动把新地址写回波谱分析工作台的云端共享表
-//       （recognizer_endpoints，owner_id='system' 那一行）。
-//       于是任何人打开网站都会自动拿到"当前最新可用"的识别地址，无需任何配置。
+// What it does: keeps DECIMER and a Cloudflare quick tunnel running on this machine. The
+//       tunnel URL changes on every restart, so this script writes the new address back to
+//       the shared cloud table (recognizer_endpoints, the row with owner_id='system').
+//       Anyone opening the site then receives the current working address with no setup.
 //
-// 用法：  node scripts/sync-recognizer.mjs          前台运行（看日志）
-//   或   start-recognizer-auto.cmd                  双击启动（同样前台）
-//   开机自启：双击 install-autostart.cmd 一次即可
+// Usage:  node scripts/sync-recognizer.mjs          run in the foreground (shows logs)
+//   or    start-recognizer-auto.cmd                 double-click (also foreground)
+//   Autostart: run install-autostart.cmd once
 //
-// 依赖：  config/sync-secret.txt  （同步密钥，不要提交到仓库）
-//         cloudflared.exe         （项目根目录）
-//         decimer 虚拟环境        （package.json 的 start:decimer 路径）
+// Requires: config/sync-secret.txt  (sync secret; never commit it)
+//           cloudflared.exe         (project root)
+//           a Python environment with decimer (see start:decimer in package.json)
 // ============================================================================
 import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, appendFileSync as fsAppend, statSync, unlinkSync } from 'node:fs';

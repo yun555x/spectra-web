@@ -1,12 +1,13 @@
-// 兼容性补丁：nmr-predictor 的依赖 openchemlib-extended 与新版 ml-floyd-warshall 不兼容
-// 1) require('ml-floyd-warshall') 返回 { default: fn }，需取 default
-// 2) 返回值为 Matrix 对象，需 to2DArray()
-// npm install 后自动执行（postinstall）
+// Compatibility patch: nmr-predictor's dependency openchemlib-extended is incompatible with
+// recent ml-floyd-warshall
+// 1) require('ml-floyd-warshall') returns { default: fn }, so take .default
+// 2) the return value is a Matrix object, so call to2DArray()
+// Runs automatically after npm install (postinstall)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const target = 'node_modules/openchemlib-extended/lib/extend/getAllPaths.js';
 if (!existsSync(target)) {
-  console.log('[patch] 未找到', target, '跳过');
+  console.log('[patch] not found:', target, '- skipped');
   process.exit(0);
 }
 let src = readFileSync(target, 'utf8');
@@ -27,4 +28,4 @@ if (!src.includes('to2DArray')) {
   );
 }
 writeFileSync(target, src);
-console.log('[patch] openchemlib-extended 兼容性补丁已应用');
+console.log('[patch] openchemlib-extended compatibility patch applied');

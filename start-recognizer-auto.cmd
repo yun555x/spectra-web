@@ -1,11 +1,11 @@
 @echo off
-chcp 936 >nul
-title Spectra-Web 识别服务守护（自动同步地址）
+chcp 65001 >nul
+title Spectra-Web recognizer daemon (auto address sync)
 cd /d "%~dp0"
 echo ============================================================
-echo   波谱分析工作台 · 识别服务守护
-echo   保持此窗口开着，别人就能在网站上截图识别结构式。
-echo   关闭此窗口 = 停止共享识别服务。
+echo   Spectra-Web NMR Workbench - recognizer daemon
+echo   Keep this window open so others can recognize structures.
+echo   Closing this window stops sharing the recognizer.
 echo ============================================================
 node scripts/sync-recognizer.mjs
 pause

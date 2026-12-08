@@ -1,7 +1,8 @@
-/* Spectra-Web 专业谱图渲染引擎
+/* Spectra-Web spectrum renderer
  * 参考格式：UOCHB NMR Challenge 风格 —— 白底红峰、竖排化学位移标注、
  * 积分数字、二维谱带 ¹H/¹³C 一维投影与右侧 C 轴刻度。
- * 交互：滚轮缩放 · 拖拽平移 · 双击复位 · 悬停数值提示 · 与峰列表双向联动。
+ * Interaction: wheel zoom, drag pan, double-click reset, hover readout, and two-way
+* linking with the peak table.
  *
  * 依赖：调用前请设置 canvas._cssW / canvas._cssH（CSS 像素尺寸），
  *      引擎据此处理 HiDPI。

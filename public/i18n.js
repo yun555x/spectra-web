@@ -506,8 +506,8 @@ window.I18N = (() => {
   };
 
   const KEY = 'spectra.lang';
-  let lang = 'zh';
-  try { lang = localStorage.getItem(KEY) || 'zh'; } catch { /* 忽略 */ }
+  let lang = 'en';
+  try { lang = localStorage.getItem(KEY) || 'en'; } catch { /* 忽略 */ }
 
   const origText = new WeakMap();
   const origPh = new WeakMap();

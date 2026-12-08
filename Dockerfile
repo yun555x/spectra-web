@@ -1,6 +1,7 @@
-# Spectra-Web 自托管镜像（用于部署到任意支持 Docker 的平台：Render / Railway / 自有服务器 / NAS）
-# 说明：本镜像仅包含网站服务（NMR 预测 + CDXML 导出）。
-# 截屏识别需另跑 decimer_service.py（TensorFlow，镜像较大），可用 DECIMER_REMOTE_URL 指向它。
+# Spectra-Web self-hosted image (Render / Railway / any Docker-capable server or NAS)
+# Scope: the website only (NMR prediction and CDXML export).
+# Screenshot recognition needs decimer_service.py separately (TensorFlow, large image);
+# point DECIMER_REMOTE_URL at it.
 FROM node:22-slim
 
 WORKDIR /app

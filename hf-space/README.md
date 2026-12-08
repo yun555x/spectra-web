@@ -8,11 +8,12 @@ app_port: 7860
 pinned: false
 ---
 
-# Spectra-Web 识别服务（云端共享版 · ModelScope 创空间）
+# Spectra-Web recognizer (shared cloud build, ModelScope studio)
 
-化学结构式截图 → SMILES，供 [波谱分析工作台](https://spectra-workbench.app.workbuddy.host/) 的「共享识别服务」调用。
+Chemical structure screenshot → SMILES, used by the shared recognizer channel of the
+[Spectra-Web NMR Workbench](https://nmr.chemspectra.top).
 
-- `POST /predict`：`{"image": "<base64 PNG>"}` → `{"smiles": "...", "confidence": 0.98}`
-- `GET /health`：健康检查
-- SDK：Docker，监听 `0.0.0.0:7860`（魔搭健康检查端口）
-- 模型权重经 `hf-mirror.com` 镜像下载（DECIMER 2.8.0）
+- `POST /predict`: `{"image": "<base64 PNG>"}` → `{"smiles": "...", "confidence": 0.98}`
+- `GET /health`: health check
+- SDK: Docker, listening on `0.0.0.0:7860` (the ModelScope health-check port)
+- Model weights are downloaded from the `hf-mirror.com` mirror (DECIMER 2.8.0)

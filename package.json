@@ -1,7 +1,7 @@
 {
   "name": "spectra-web",
   "version": "1.0.0",
-  "description": "",
+  "description": "A browser-based, bidirectional NMR workstation for undergraduate spectroscopy teaching",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -10,11 +10,18 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "postinstall": "node scripts/patch.js",
     "start": "node server.js",
-    "start:decimer": "C:/Users/15023/.workbuddy/binaries/python/envs/decimer/Scripts/python.exe decimer_service.py"
+    "start:decimer": "python decimer_service.py"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "nmr",
+    "spectroscopy",
+    "chemical-education",
+    "hose-code",
+    "cheminformatics",
+    "teaching"
+  ],
+  "author": "Yunfan Zhou, Wei Wang (Lanzhou University)",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@rdkit/rdkit": "^2026.9.1",

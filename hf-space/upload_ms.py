@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""上传部署文件到魔搭创空间 ZHOUYUN5/spectra-recognizer，并触发 Docker 部署。"""
+"""Upload deployment files to the ModelScope studio repo and trigger a Docker build."""
 import os
 import sys
 
@@ -20,7 +20,7 @@ for f in ("app.py", "requirements.txt", "Dockerfile", "README.md"):
         path_in_repo=f,
         repo_type="studio",
         token=TOKEN,
-        commit_message="DECIMER 识别服务（Docker, 8080）",
+        commit_message="DECIMER recognizer (Docker, 7860)",
     )
     print("uploaded", f)
 

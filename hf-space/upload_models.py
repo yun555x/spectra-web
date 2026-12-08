@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把本地已下载的 DECIMER 权重（Zenodo 国内不可达）上传到创空间仓库。"""
+"""Upload the locally downloaded DECIMER weights (zenodo.org is unreachable here) to the studio repo."""
 import os
 
 from modelscope.hub.api import HubApi
