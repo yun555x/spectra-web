@@ -1,11 +1,11 @@
-// Spectra-Web 后端服务（可单端口部署：监听 PORT 环境变量，绑定 0.0.0.0）
-// 路由：
-//   GET  /api/health                服务状态与各识别通道连通性
-//   GET  /api/settings/recognizer   读取当前识别服务地址
-//   POST /api/settings/recognizer   运行时设置远程识别服务地址（写入 config/recognizer.json 持久化）
-//   POST /api/recognize             截图(base64) -> SMILES（本机服务 → 远程服务 → 降级提示）
-//   POST /api/predict               SMILES -> 1H/13C/2D 预测 + 结构 SVG
-//   POST /api/cdxml                 SMILES -> ChemDraw CDXML 文件下载
+// Spectra-Web backend (single-port deployment: listens on PORT, binds 0.0.0.0)
+// Routes:
+//   GET  /api/health                service status and reachability of each recognizer channel
+//   GET  /api/settings/recognizer   read the current recognizer address
+//   POST /api/settings/recognizer   set a remote recognizer at run time (persisted to config/recognizer.json)
+//   POST /api/recognize             screenshot (base64) -> SMILES (local, then remote, then a clear message)
+//   POST /api/predict               SMILES -> 1H/13C/2D prediction plus a structure SVG
+//   POST /api/cdxml                 SMILES -> ChemDraw CDXML download
 import express from 'express';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

@@ -1,12 +1,13 @@
 /**
- * Cloudflare Worker：Spectra-Web 识别服务代理
+ * Cloudflare Worker: recognizer proxy for Spectra-Web
  *
- * 作用：魔搭创空间的 API 必须带 ModelScope 令牌才能访问（否则 401），
- *       令牌不能暴露给访客，所以在 Worker 里统一注入，对外只暴露自己的域名。
+ * Why: the ModelScope API requires a ModelScope token (401 otherwise),
+ *      the token must not reach visitors, so this Worker injects it and exposes only
+ *      its own domain.
  *
- * 部署：Cloudflare 控制台 → Workers 和 Pages → 创建 Worker → 粘贴本文件 →
- *       设置 → 变量和机密 → 添加 MS_TOKEN（加密）→
- *       触发器 → 自定义域 → 例如 ocr-cloud.chemspectra.top
+ * Deploy: Cloudflare dashboard -> Workers and Pages -> Create Worker -> paste this file ->
+ *      Settings -> Variables and Secrets -> add MS_TOKEN (encrypted) ->
+ *      Triggers -> Custom domain, for example ocr.chemspectra.top
  */
 export default {
   async fetch(request, env) {

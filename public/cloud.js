@@ -1,11 +1,11 @@
 /* ============================================================================
- * 云服务接入（WorkBuddy Cloud Service）
- *   认证：手机号验证码登录 / 微信登录（OAuth Relay）
- *   云数据库：predictions（分析与识别记录）、user_settings（偏好）、
- *            recognizer_endpoints（共享的化学结构识别服务地址，公开读）
- *   云存储：runtime 桶，保存谱图 / 结构截图原图
+ * Cloud services (WorkBuddy Cloud Service)
+ *   Auth: phone one-time code / WeChat login via OAuth relay
+ *   Database: predictions (analysis and recognition records), user_settings (preferences),
+ *            recognizer_endpoints (shared recognizer addresses, public read)
+ *   Storage: the runtime bucket holds spectrum and structure screenshots
  *
- * 客户端一律由 publicConfig 初始化（endpoint + oauthRelayBaseUrl + publishableKey），
+ * The client initialises from publicConfig (endpoint, oauthRelayBaseUrl, publishableKey),
  * 不硬编码、不从 location 推导。owner_id 一律不上传，由数据库 DEFAULT auth.uid() 填充。
  * ==========================================================================*/
 'use strict';

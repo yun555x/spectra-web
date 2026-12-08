@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-DECIMER 图像识别服务 · Hugging Face Space 版
-接口与本机版 decimer_service.py 完全一致：
+DECIMER recognizer service, Space build
+The API matches the local decimer_service.py exactly:
     POST /predict  {"image": "<base64>"}  ->  {"smiles": "...", "confidence": 0.98}
     GET  /health   ->  {"status": "ok"}
 """
@@ -16,7 +16,7 @@ app = Flask(__name__)
 
 @app.after_request
 def _allow_cors(resp):
-    # 前端直连共享识别服务需要跨域
+    # the browser calls this service directly, so CORS is required
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"

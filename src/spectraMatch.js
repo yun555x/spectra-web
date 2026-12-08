@@ -1,11 +1,13 @@
-// 谱图 -> 结构反推：观测峰列表与化合物库的谱图比对
+// Spectrum -> structure: compare an observed peak list against the compound library
 //
-// 流程：观测峰列表（δ + 积分） ──► 库中每个化合物做 HOSE 预测 ──► 峰包络聚类 ──►
-//       一对一最优匹配打分 ──► Top-N 候选 + 置信度判读
+// Flow: observed peaks (δ + integral) -> HOSE prediction for every library compound ->
+//       peak-envelope clustering -> one-to-one optimal matching and scoring -> top-N
+//       candidates with an evidence-strength reading
 //
-// 为什么需要「峰包络聚类」：HOSE 预测会把化学环境略有差异的芳香氢拆成多个峰
-//   （如甲苯 5 个芳氢被拆为 7.35/7.14/7.06 三处），而实际谱图上它们往往并成
-//   一个未分辨的多重峰包络。若不做聚类，预测峰密集的化合物会「蹭中」更多观测峰
+// Why peak-envelope clustering: HOSE prediction splits aromatic hydrogens with slightly
+//   different environments into separate peaks (toluene gives three groups at 7.35, 7.14 and
+//   7.06), whereas a measured spectrum usually shows one unresolved envelope. Without
+//   clustering, compounds with dense predicted peaks collect spurious matches.
 //   而虚高得分。故对预测谱先按 CLUSTER 阈值合并成包络（积分相加、位移取加权平均）。
 //
 // 打分说明（可追溯）：

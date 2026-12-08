@@ -1,6 +1,6 @@
-# 在任意支持 Docker 的服务器 / NAS 上一键起识别服务
+# Start the recognizer on any Docker-capable server or NAS
 #   docker compose -f docker-compose.recognizer.yml up -d
-# 起好后把 http://<服务器地址>:5001/predict 填入网站的「识别服务设置」
+# Then point the site's recognizer settings at http://<server>:5001/predict
 services:
   recognizer:
     build:

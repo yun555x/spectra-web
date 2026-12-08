@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-DECIMER 图像识别微服务（可选组件）
-化学结构式截图 -> SMILES
+DECIMER recognizer microservice (optional component)
+Chemical structure screenshot -> SMILES
 
-安装（建议在独立虚拟环境中，模型约 1 GB）:
-    pip install decimer-image-transformer flask
+Install (a dedicated virtual environment is advisable; the model is about 1 GB):
+    pip install decimer flask
 
-启动:
-    python decimer_service.py        # 监听 127.0.0.1:5001
+Run:
+    python decimer_service.py        # listens on 127.0.0.1:5001
 
-接口:
+API:
     POST /predict   {"image": "<base64 PNG>"}  ->  {"smiles": "...", "confidence": ...}
 
-备选方案：可将本文件替换为 MolScribe (pip install molscribe) 或 OSRA 命令行封装，
-接口约定不变即可，Node 端 /api/recognize 无需改动。
+Alternatives: this file can be replaced by MolScribe (pip install molscribe) or a wrapper
+around the OSRA command line, as long as the API contract is unchanged; the Node side
+/api/recognize needs no modification.
 """
 import base64
 import io
@@ -24,7 +25,7 @@ from flask import Flask, jsonify, request
 app = Flask(__name__)
 
 
-# 允许浏览器直连（在线版「共享识别服务」会从前端直接 POST 到本服务）
+# Allow direct browser access (the shared recognizer posts here from the front end)
 @app.after_request
 def _allow_cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
@@ -58,7 +59,7 @@ def predict():
         with open(path, "wb") as f:
             f.write(raw)
         predict_smiles = get_predictor()
-        # decimer 2.x 返回 (smiles, tokens, confidence 数组)
+        # decimer 2.x returns (smiles, tokens, confidence array)
         result = predict_smiles(path)
         smiles = result[0] if isinstance(result, (tuple, list)) else result
         conf = None
@@ -79,5 +80,5 @@ def health():
 
 
 if __name__ == "__main__":
-    # 默认仅本机可访问；容器/局域网部署时通过环境变量 HOST=0.0.0.0 放开
+    # Reachable from localhost by default; set HOST=0.0.0.0 for container or LAN deployment
     app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5001)))

@@ -1,5 +1,6 @@
-// SMILES -> ChemDraw CDXML 转换器
-// 管线：RDKit.js 距离几何生成 2D 坐标 -> molfile V2000 -> CDXML (ChemDraw 页面坐标, 键长 14.4pt, Y 轴翻转)
+// SMILES -> ChemDraw CDXML converter
+// Pipeline: RDKit.js distance geometry gives 2D coordinates -> V2000 molfile -> CDXML
+// (ChemDraw page coordinates, 14.4 pt bond length, Y axis flipped)
 import initRDKit from '@rdkit/rdkit';
 
 let rdkitPromise = null;
@@ -14,12 +15,12 @@ const ATOMIC_NUMBERS = {
 };
 
 const BOND_DISPLAY = {
-  1: 'WedgeBegin',       // 向上楔形键
-  6: 'WedgedHashBegin',  // 向下虚线楔形键
-  4: 'Wavy',             // 未知构型波浪键
+  1: 'WedgeBegin',       // solid wedge, pointing up
+  6: 'WedgedHashBegin',  // hashed wedge, pointing down
+  4: 'Wavy',             // wavy bond, unknown configuration
 };
 
-/** 解析 molfile V2000 原子块与键块 */
+/** Parse the V2000 atom block and bond block */
 function parseMolfile(molblock) {
   const lines = molblock.split('\n');
   const counts = lines[3];

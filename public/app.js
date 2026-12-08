@@ -1,6 +1,8 @@
-/* Spectra-Web 前端逻辑
- * 模式一（结构 → 谱图）：截图识别 / 名称查询 / SMILES → 预测 → 专业谱图渲染 + 峰表联动
- * 模式二（谱图 → 结构）：谱图图片 → 坐标轴标定 → 自动拾峰 → 峰列表 → 库匹配
+/* Spectra-Web front end
+ * Mode 1 (structure -> spectra): screenshot / name lookup / SMILES -> prediction ->
+ *   rendered spectra with a linked peak table
+ * Mode 2 (spectra -> structure): spectrum image -> axis calibration -> peak picking ->
+ *   peak list -> library match
  */
 'use strict';
 

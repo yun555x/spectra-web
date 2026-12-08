@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""轮询魔搭创空间部署状态，直到进入终态（Running / DeployFailed / ...）。"""
+"""Poll the studio deployment until it reaches a terminal state (Running / DeployFailed / ...)."""
 import os
 import time
 

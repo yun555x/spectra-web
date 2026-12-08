@@ -7,10 +7,13 @@ data/*.json
 _tmp_upload.png
 config/
 
-# --- 公开发布用 ---
+# --- public release ---
 cloudflared.exe
 tools/
 shots/
 *.zip
 .DS_Store
 Thumbs.db
+
+# local helper (contains an absolute path)
+push-to-github.cmd
