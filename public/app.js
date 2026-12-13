@@ -350,6 +350,7 @@ $('nameInput').addEventListener('keydown', (e) => {
 // ============================ 模式一：预测与渲染 ============================
 
 $('predictBtn').addEventListener('click', async () => {
+  window.__predictT0 = performance.now();
   const smiles = $('smilesInput').value.trim();
   if (!smiles) return alert('请先输入 SMILES 或粘贴结构式截图');
   const btn = $('predictBtn');
@@ -390,6 +391,12 @@ function LZ(zh, en) {
 function renderAll(data) {
   $('emptyHint').hidden = true;
   $('cdxmlBtn').disabled = false;
+  const rs = $('runStatus');
+  if (rs) {
+    const dt = window.__predictT0 ? (performance.now() - window.__predictT0) / 1000 : 0;
+    rs.hidden = false;
+    rs.textContent = dt > 0 ? tp('分析完成 · {s} s', { s: dt.toFixed(1) }) : t('分析完成');
+  }
   $('structurePreview').innerHTML = data.svg || '';
   $('formulaLine').textContent = tp('分子式 {f} · 共 {n} 个原子（含氢）', { f: data.formula, n: data.atomCount });
 
@@ -416,16 +423,16 @@ function renderAll(data) {
     onHover: (s) => highlightRow('table-c13', s && s.delta),
   });
   state.specs.hsqc = new SV.Spec2D(fitCanvas($('canvas-hsqc'), 540), {
-    points: data.hsqc, h1, c13, mode: 'HSQC', hRange, cRange, color: '#b03030',
+    points: data.hsqc, h1, c13, mode: 'HSQC', hRange, cRange, color: '#d0342c',
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
   state.specs.hmbc = new SV.Spec2D(fitCanvas($('canvas-hmbc'), 540), {
-    points: data.hmbc, h1, c13, mode: 'HMBC', hRange, cRange, color: '#7d9db5',
+    points: data.hmbc, h1, c13, mode: 'HMBC', hRange, cRange, color: '#d0342c',
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
   state.specs.cosy = new SV.Spec2D(fitCanvas($('canvas-cosy'), 540), {
     points: data.cosy, h1, c13, mode: 'COSY',
-    hRange: hRange.slice(), cRange: hRange.slice(), color: '#7fa884',
+    hRange: hRange.slice(), cRange: hRange.slice(), color: '#d0342c',
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
 

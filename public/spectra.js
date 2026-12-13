@@ -10,15 +10,15 @@
 'use strict';
 
 const SV = (() => {
-  const INK = '#333';
-  const PEAK = '#b03030';
-  const PEAK_DIM = 'rgba(176,48,48,0.35)';
-  const GRID = '#e6e1d8';
-  const AXIS = '#666';
-  const HILITE = '#1f6fb2';
-  const INTEGRAL = '#2c6e49';
-  const INTNUM = '#1a4f8a';
-  const MUTED = '#8a7f70';
+  const INK = '#1f2937';
+  const PEAK = '#d0342c';
+  const PEAK_DIM = 'rgba(208,52,44,0.32)';
+  const GRID = '#eef2f7';
+  const AXIS = '#9aa7b8';
+  const HILITE = '#2563eb';
+  const INTEGRAL = '#0d9488';
+  const INTNUM = '#0e7490';
+  const MUTED = '#64748b';
 
   function setup(canvas) {
     const dpr = window.devicePixelRatio || 1;
@@ -150,10 +150,10 @@ const SV = (() => {
       ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = INK;
       ctx.fillText(o.title, mL, y); y += 17;
     }
-    ctx.font = '12px sans-serif'; ctx.fillStyle = '#5a5a5a';
+    ctx.font = '12px sans-serif'; ctx.fillStyle = '#5b6b7f';
     ctx.fillText(nucleusCaption(isCarbon, o.frequency, o.solvent), mL, y);
     if (o.note !== false) {
-      ctx.textAlign = 'right'; ctx.font = '11px sans-serif'; ctx.fillStyle = '#b3a89c';
+      ctx.textAlign = 'right'; ctx.font = '11px sans-serif'; ctx.fillStyle = '#94a3b8';
       ctx.fillText(o.note || '预测谱（经验库推算，非实测）', W - mR, 15);
     }
   }

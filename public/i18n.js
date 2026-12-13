@@ -54,6 +54,11 @@ window.I18N = (() => {
     '萘普生': 'Naproxen',
     '② 预测 NMR 谱': '② Predict NMR spectra',
     '耦合常数 J (Hz)': 'Coupling J (Hz)',
+    '分析完成': 'Analysis complete',
+    '分析完成 · {s} s': 'Analysis complete · {s} s',
+    '结构预览': 'Structure preview',
+    '谱图': 'Spectrum',
+    '积分': 'Integral',
     '多个 J 用逗号分隔，例如 8.0, 2.0': 'Separate multiple J values with commas, for example 8.0, 2.0',
     '恢复预测值': 'Restore the predicted values',
     '无裂分': 'no splitting',
@@ -415,6 +420,7 @@ window.I18N = (() => {
 
   // 含变量的句子：用 {name} 占位，运行时由 tp() 填值
   const PATTERNS = {
+    '分析完成 · {s} s': 'Analysis complete · {s} s',
     '分子式 {f} · 共 {n} 个原子（含氢）': 'Molecular formula {f} · {n} atoms including H',
     '（证据强度 {p}%）': '(evidence strength {p}%)',
     '（其中 {m} 组为多重峰，已按峰中心合并）':
