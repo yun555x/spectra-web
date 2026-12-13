@@ -259,7 +259,7 @@ tr[data-delta]:hover, tr[data-delta].active { background: #fdf6ea; }
 tr[data-delta].active td { font-weight: 600; }
 
 /* canvas container */
-.canvas-wrap { width: 100%; overflow: hidden; }
+.canvas-wrap { width: 100%; overflow: hidden; min-height: 340px; }
 .canvas-wrap.scroll-x { overflow-x: auto; }
 .canvas-wrap canvas { max-width: 100%; }
 
