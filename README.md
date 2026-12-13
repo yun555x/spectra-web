@@ -24,6 +24,11 @@ number of records behind the value, σ, and an evidence-strength tier (high / me
 computed from level and record count). Students can ask what a number rests on instead of
 accepting it.
 
+Multiplets are drawn, not just labelled: ¹H signals are split by the coupling constants
+estimated from the connection table (³J and ⁴J), sub-peak heights follow Pascal's triangle,
+and the resulting pattern is labelled d, dd, dt, td and so on. Every J value in the peak
+table can be edited, and the spectrum and the label follow.
+
 ## Quick start
 
 ```bash

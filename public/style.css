@@ -423,3 +423,12 @@ header { position: relative; }
   border: 1px solid var(--border); border-radius: 8px; background: #fff;
 }
 .hist-actions { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
+
+/* 峰表 J 输入 */
+.jcell { white-space: nowrap; }
+.jinput { width: 92px; padding: 2px 5px; font-size: 12px; border: 1px solid #d8cfc2;
+          border-radius: 4px; background: #fffdf9; color: #4a4238; }
+.jinput:focus { outline: none; border-color: #b03030; background: #fff; }
+.jreset { margin-left: 3px; padding: 1px 5px; font-size: 12px; border: 1px solid #d8cfc2;
+          border-radius: 4px; background: #faf7f2; color: #8a7f70; cursor: pointer; }
+.jreset:hover { color: #4a4238; border-color: #b8ad9d; }

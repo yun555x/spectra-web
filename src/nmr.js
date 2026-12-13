@@ -48,6 +48,77 @@ summarizeDb(carbonDb, DB_META.carbon);
 
 const MULTIPLET_NAMES = ['s', 'd', 't', 'q', 'quint', 'sext', 'sept'];
 
+/** 二项式系数（Pascal 三角形第 n 行第 k 项） */
+function binom(n, k) {
+  if (k < 0 || k > n) return 0;
+  let c = 1;
+  for (let i = 1; i <= k; i++) c = (c * (n - k + i)) / i;
+  return c;
+}
+
+/**
+ * 估算 ¹H–¹H 耦合：³J（H–C–C–H）与 ⁴J（H–C–C–C–H），按耦合对象分组。
+ * J 值是教学用的经验缺省：芳香邻位 8.0 Hz、脂肪邻位 7.5 Hz、芳香间位 2.0 Hz、
+ * 脂肪 ⁴J 0.6 Hz（低于 1 Hz 的耦合不画）。界面允许逐条修改。
+ */
+function protonCouplings(groups, adj, isH, heavyParent, molFull) {
+  const groupOfAtom = new Map();
+  groups.forEach((g, gi) => (g.atomIDs || []).forEach((a) => groupOfAtom.set(a, gi)));
+  const isAr = (i) => (typeof molFull.isAromaticAtom === 'function' ? molFull.isAromaticAtom(i) : false);
+
+  return groups.map((g, gi) => {
+    const found = new Map();
+    const seen = new Set();
+    for (const h of g.atomIDs || []) {
+      const c = heavyParent(h);
+      if (c === undefined) continue;
+      for (const x of adj[c]) {
+        if (isH(x) || x === h) continue;
+        for (const hx of adj[x]) {              // ³J
+          if (!isH(hx) || seen.has(hx)) continue;
+          const gj = groupOfAtom.get(hx);
+          if (gj === undefined || gj === gi) continue;
+          seen.add(hx);
+          const e = found.get(gj) || { n: 0, kind: '3J', J: 0 };
+          e.n += 1;
+          e.J = isAr(c) && isAr(x) ? 8.0 : 7.5;
+          found.set(gj, e);
+        }
+        for (const y of adj[x]) {               // ⁴J
+          if (isH(y) || y === c) continue;
+          for (const hy of adj[y]) {
+            if (!isH(hy) || seen.has(hy)) continue;
+            const gj = groupOfAtom.get(hy);
+            if (gj === undefined || gj === gi) continue;
+            seen.add(hy);
+            const e = found.get(gj) || { n: 0, kind: '4J', J: 0 };
+            e.n += 1;
+            e.J = isAr(c) && isAr(y) ? 2.0 : 0.6;
+            found.set(gj, e);
+          }
+        }
+      }
+    }
+    return [...found.entries()]
+      .filter(([, e]) => e.J >= 1.0)
+      .map(([partner, e]) => ({ partner, n: e.n, J: e.J, kind: e.kind }))
+      .sort((a, b) => b.J - a.J);
+  });
+}
+
+/** 由耦合表生成一阶裂分标注：dd、dt、td、ddd…；J 相同且 n 相同的两组并成更高阶多重峰 */
+function multipletLabel(couplings) {
+  if (!couplings || !couplings.length) return 's';
+  const merged = [];
+  for (const c of couplings) {
+    const last = merged[merged.length - 1];
+    if (last && Math.abs(last.J - c.J) < 0.05 && last.n === c.n) last.n += c.n;
+    else merged.push({ n: c.n, J: c.J });
+  }
+  if (merged.length > 3) return 'm';
+  return merged.map((c) => (c.n < MULTIPLET_NAMES.length ? MULTIPLET_NAMES[c.n] : 'm')).join('');
+}
+
 /**
  * 置信度判据（三档）：
  *   高 —— HOSE 层级 ≥4（匹配到 4 层及以上球壳环境）且实验记录 ≥10 条
@@ -194,6 +265,16 @@ export async function predictNMR(smiles, opts = {}) {
       confidence: confidence(g.level, g.ncs),
     };
   }).sort((a, b) => b.delta - a.delta);
+
+  // ¹H–¹H 耦合：按拓扑估算 J，并据此改写多重度标注（dd / dt / td …）
+  const h1Couplings = protonCouplings(h1Groups, adj, isH, heavyParent, molFull);
+  h1Groups.forEach((g, i) => {
+    const cs = h1Couplings[i] || [];
+    g.couplings = cs.map((c) => ({
+      J: c.J, n: c.n, kind: c.kind, partnerDelta: h1Groups[c.partner] ? h1Groups[c.partner].delta : null,
+    }));
+    if (!g.labile) g.multiplet = multipletLabel(cs);
+  });
 
   const c13Groups = groupByDiaID(carbonRaw).map((g) => {
     // 碳类型：按连接的氢数区分（用于 APT 式显示与归属）

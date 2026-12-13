@@ -491,13 +491,43 @@ window.addEventListener('resize', () => {
 
 // ---------- 归属表（含溯源） ----------
 
+/** 由耦合列表推导一阶裂分标注（与后端规则一致），供用户改 J 后重算 */
+function multipletFromCouplings(cs) {
+  if (!cs || !cs.length) return 's';
+  const names = ['s', 'd', 't', 'q', 'quint', 'sext', 'sept'];
+  const merged = [];
+  for (const c of [...cs].sort((a, b) => b.J - a.J)) {
+    const last = merged[merged.length - 1];
+    if (last && Math.abs(last.J - c.J) < 0.05 && last.n === c.n) last.n += c.n;
+    else merged.push({ n: c.n, J: c.J });
+  }
+  if (merged.length > 3) return 'm';
+  return merged.map((c) => (c.n < names.length ? names[c.n] : 'm')).join('');
+}
+
+/** 把用户输入的 J 列表写回信号：按顺序覆盖已有耦合，多出的补 n=1，少的丢弃 */
+function applyJList(sig, list) {
+  const base = sig._couplingsDefault || sig.couplings || [];
+  sig.couplings = list.map((J, i) => {
+    const b = base[i] || { n: 1, kind: '3J', partnerDelta: null };
+    return { J, n: b.n, kind: b.kind, partnerDelta: b.partnerDelta };
+  });
+  sig.multiplet = multipletFromCouplings(sig.couplings);
+}
+
 function renderH1Table(h1) {
   $('table-h1').innerHTML = `
-    <tr><th>编号</th><th>δH (ppm)</th><th>积分</th><th>多重度</th><th>归属原子</th>
+    <tr><th>编号</th><th>δH (ppm)</th><th>积分</th><th>多重度</th><th>耦合常数 J (Hz)</th><th>归属原子</th>
         <th>匹配依据（HOSE 层 / 命中 / σ）</th><th>实测分布</th><th>证据强度</th></tr>
     ${h1.map((s, i) => `<tr data-delta="${s.delta}">
       <td>H-${i + 1}</td><td><b>${s.delta.toFixed(2)}</b>${s.labile ? ' *' : ''}</td>
-      <td>${s.integral}H</td><td>${s.multiplet}</td>
+      <td>${s.integral}H</td><td class="mult">${s.multiplet}</td>
+      <td class="jcell">
+        <input class="jinput" data-i="${i}" inputmode="decimal" spellcheck="false"
+               value="${(s.couplings || []).map((c) => c.J).join(', ')}"
+               title="${t('多个 J 用逗号分隔，例如 8.0, 2.0')}">
+        <button class="jreset" data-i="${i}" title="${t('恢复预测值')}">↺</button>
+      </td>
       <td>${s.atomIDs.join(', ')}</td>
       <td class="evi">${tp('{l} 层 / {n} 条 / ±{s}', { l: s.level, n: s.ncs, s: s.std })}</td>
       <td>${s.observedRange ? `${s.observedRange[0]}–${s.observedRange[1]}` : '—'}</td>
@@ -505,6 +535,40 @@ function renderH1Table(h1) {
     </tr>`).join('')}`;
   scan($('table-h1'));
   bindRows('table-h1', state.specs.h1);
+  bindJInputs(h1);
+}
+
+/** J 输入框：改 J → 重算多重度 → 重绘谱图；↺ 恢复预测值 */
+function bindJInputs(h1) {
+  const tbl = $('table-h1');
+  tbl.querySelectorAll('.jinput').forEach((inp) => {
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('change', () => {
+      const sig = h1[+inp.dataset.i];
+      if (!sig) return;
+      if (!sig._couplingsDefault) sig._couplingsDefault = JSON.parse(JSON.stringify(sig.couplings || []));
+      const list = inp.value.split(/[,;\s]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+      applyJList(sig, list);
+      const row = inp.closest('tr');
+      if (row) row.querySelector('.mult').textContent = sig.multiplet;
+      if (state.specs.h1) state.specs.h1.draw();
+    });
+  });
+  tbl.querySelectorAll('.jreset').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sig = h1[+btn.dataset.i];
+      if (!sig || !sig._couplingsDefault) return;
+      sig.couplings = JSON.parse(JSON.stringify(sig._couplingsDefault));
+      sig.multiplet = multipletFromCouplings(sig.couplings);
+      const row = btn.closest('tr');
+      if (row) {
+        row.querySelector('.jinput').value = sig.couplings.map((c) => c.J).join(', ');
+        row.querySelector('.mult').textContent = sig.multiplet;
+      }
+      if (state.specs.h1) state.specs.h1.draw();
+    });
+  });
 }
 
 function renderC13Table(c13) {

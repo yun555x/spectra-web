@@ -53,6 +53,10 @@ window.I18N = (() => {
     '乙酸乙酯': 'Ethyl acetate',
     '萘普生': 'Naproxen',
     '② 预测 NMR 谱': '② Predict NMR spectra',
+    '耦合常数 J (Hz)': 'Coupling J (Hz)',
+    '多个 J 用逗号分隔，例如 8.0, 2.0': 'Separate multiple J values with commas, for example 8.0, 2.0',
+    '恢复预测值': 'Restore the predicted values',
+    '无裂分': 'no splitting',
     '⬇ 导出 ChemDraw (.cdxml)': '⬇ Export ChemDraw (.cdxml)',
     'CDXML 可直接用 ChemDraw 打开编辑；若需 .cdx，用 ChemDraw 另存即可。':
       'CDXML opens directly in ChemDraw for editing; use "Save As" in ChemDraw to obtain .cdx.',

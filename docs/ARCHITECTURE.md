@@ -119,6 +119,27 @@ three hydrogens of a CH₃ group give one signal with the correct integral.
 frameworks; unusual skeletons receive a low confidence, shown in the interface. This is adequate
 for assignment exercises, and every signal traces back through DiaID to an atom index.
 
+### 3.2b Coupling constants and multiplet drawing
+
+For every ¹H group the service walks the connection table and collects the protons that couple to
+it: ³J partners (H–C–C–H) and ⁴J partners (H–C–C–C–H). Each partner group contributes a coupling
+with a count `n` and a default `J`:
+
+| Path | Default J | Note |
+|---|---|---|
+| ³J, both carbons aromatic | 8.0 Hz | ortho coupling |
+| ³J, otherwise | 7.5 Hz | vicinal coupling |
+| ⁴J, both carbons aromatic | 2.0 Hz | meta coupling |
+| ⁴J, otherwise | 0.6 Hz | dropped, below 1 Hz |
+
+These are teaching defaults, not measurements, and the interface says so. The renderer expands each
+signal into sub-peaks by applying the couplings one after another, with sub-peak heights taken from
+Pascal's triangle, so a doublet of doublets gives four lines of 1:1:1:1 and a triplet of doublets
+gives six lines of 1:2:1 repeated. Couplings with the same `J` and the same `n` are merged, which is
+why two identical doublets become a triplet. The peak table exposes every `J` as an editable field;
+changing it redraws the spectrum and recomputes the label, and the ↺ button restores the predicted
+values. Chemical shift, integral and atom assignment are untouched by this.
+
 ### 3.3 Two-dimensional simulation (in-house, from the connection table)
 
 - **HSQC:** every carbon bearing hydrogen gives a cross-peak (δH, δC), the one-bond ¹J_CH correlation.

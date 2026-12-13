@@ -35,6 +35,57 @@ const SV = (() => {
     return ctx;
   }
 
+  /** 二项式系数（Pascal 三角形） */
+  function binom(n, k) {
+    if (k < 0 || k > n) return 0;
+    let c = 1;
+    for (let i = 1; i <= k; i++) c = (c * (n - k + i)) / i;
+    return c;
+  }
+
+  /** 合并重合子峰（位置差 < 1e-4 ppm 视为同一条） */
+  function mergeLines(lines) {
+    const map = new Map();
+    for (const l of lines) {
+      const key = Math.round(l.off * 1e4);
+      const e = map.get(key);
+      if (e) {
+        e.w += l.w;
+        for (const j of l.js) if (!e.js.includes(j)) e.js.push(j);
+      } else {
+        map.set(key, { off: l.off, w: l.w, js: l.js.slice() });
+      }
+    }
+    return [...map.values()];
+  }
+
+  /**
+   * 一阶裂分展开：按耦合列表依次劈裂，子峰强度取 Pascal 三角形系数。
+   * 返回 [{ delta, weight, js, parent }]，weight 之和为 1（面积守恒）。
+   */
+  function expandSignal(sig, freq) {
+    const cs = (sig.couplings || []).filter((c) => c && c.J > 0 && c.n > 0);
+    let lines = [{ off: 0, w: 1, js: [] }];
+    for (const c of cs) {
+      const dj = c.J / freq;
+      const next = [];
+      for (const l of lines) {
+        for (let k = 0; k <= c.n; k++) {
+          next.push({
+            off: l.off + (k - c.n / 2) * dj,
+            w: l.w * binom(c.n, k),
+            js: l.js.concat(c.J),
+          });
+        }
+      }
+      lines = mergeLines(next);
+    }
+    const total = lines.reduce((a, l) => a + l.w, 0) || 1;
+    return lines.map((l) => ({
+      delta: sig.delta + l.off, weight: l.w / total, js: l.js, parent: sig,
+    }));
+  }
+
   function niceTicks(min, max, target = 10) {
     const span = max - min;
     if (!(span > 0)) return { ticks: [min], decimals: 1 };
@@ -145,10 +196,33 @@ const SV = (() => {
       this.setView(pivot - (pivot - lo) * factor, pivot + (hi - pivot) * factor);
     }
 
-    /** 定位并聚焦到某个信号（峰表点击） */
+    /** 当前全部子峰（含一阶裂分）；无耦合的信号退化为单峰 */
+    linesNow() {
+      const f = Number(this.opts.frequency) || 400;
+      const out = [];
+      for (const s of this.all) {
+        if (this.opts.isCarbon || !s.couplings || !s.couplings.length) {
+          out.push({ delta: s.delta, weight: 1, js: [], parent: s });
+        } else {
+          for (const l of expandSignal(s, f)) out.push(l);
+        }
+      }
+      return out;
+    }
+
+    /** 定位并聚焦到某个信号（峰表点击）；窗口宽度按该信号的裂分总宽自适应 */
     focusOn(delta) {
-      const target = this.opts.isCarbon ? 30 : 1.2;
-      this.activePeak = this.all.find((s) => Math.abs(s.delta - delta) < 1e-6) || null;
+      const sig = this.all.find((s) => Math.abs(s.delta - delta) < 1e-6) || null;
+      let target = this.opts.isCarbon ? 30 : 1.2;
+      if (sig && !this.opts.isCarbon) {
+        const ls = this.linesNow().filter((l) => l.parent === sig);
+        if (ls.length > 1) {
+          const span = Math.max(...ls.map((l) => l.delta)) - Math.min(...ls.map((l) => l.delta));
+          target = Math.max(0.2, Math.min(1.2, span * 4 + 0.08));
+        }
+      }
+      this.activePeak = sig;
+      this.activeLine = null;
       this.view = [delta - target, delta + target];
       this.draw();
     }
@@ -186,15 +260,21 @@ const SV = (() => {
         const [lo, hi] = this.xRange;
         const ppm = lo + ((px - this._mL) / this._plotW) * (hi - lo);
         const tol = (hi - lo) * 0.02;
-        const found = this.all.find((s) => Math.abs(s.delta - ppm) < tol) || null;
+        let best = null, bestD = tol;
+        for (const l of this.linesNow()) {
+          const d = Math.abs(l.delta - ppm);
+          if (d < bestD) { bestD = d; best = l; }
+        }
+        const found = best ? best.parent : null;
         const changed = found !== this.hoverPeak;
         this.hoverPeak = found;
+        this.hoverLine = best;
         this._mouse = { px, py };
         if (changed && this.opts.onHover) this.opts.onHover(found);
         this.draw();
       });
       c.addEventListener('mouseleave', () => {
-        this.hoverPeak = null; this._mouse = null;
+        this.hoverPeak = null; this.hoverLine = null; this._mouse = null;
         if (this.opts.onHover) this.opts.onHover(null);
         this.draw();
       });
@@ -294,15 +374,17 @@ const SV = (() => {
         }
       } else {
         // ---------- ¹H 洛伦兹峰形 ----------
-        const lw = Math.max((hi - lo) / 900, 0.004);
+        const lw = Math.max((hi - lo) / 900, 0.0016);
         const N = 1400;
         const dx = (hi - lo) / (N - 1);
         const curve = new Float64Array(N);
-        for (const s of sorted) {
-          const amp = (s.integral || 1) * 100;
+        const lines = this.linesNow();
+        for (const l of lines) {
+          if (l.delta < lo - 0.6 || l.delta > hi + 0.6) continue;
+          const amp = (l.parent.integral || 1) * 100 * l.weight;
           for (let k = 0; k < N; k++) {
             const ppm = lo + k * dx;
-            curve[k] += amp * lw * lw / ((ppm - s.delta) ** 2 + lw * lw);
+            curve[k] += amp * lw * lw / ((ppm - l.delta) ** 2 + lw * lw);
           }
         }
         const cmax = Math.max(...curve, 1);
@@ -366,7 +448,9 @@ const SV = (() => {
       }
 
       // 联动高亮竖线
-      const mark = this.hoverPeak || this.activePeak;
+      const mark = this.hoverLine
+        ? { delta: this.hoverLine.delta }
+        : (this.hoverPeak || this.activePeak);
       if (mark) {
         const x = x2px(mark.delta);
         ctx.strokeStyle = HILITE; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]);
@@ -384,8 +468,11 @@ const SV = (() => {
           ? [`δC ${s.delta.toFixed(1)} ppm`,
              tp('{c} · 库匹配 {n} 条 · 证据强度 {cf}', { c: s.cType || '', n: s.ncs, cf: (I ? I.t(s.confidence) : s.confidence) }),
              tp('σ=±{s} · HOSE {l} 层', { s: s.std, l: s.level })]
-          : [`δH ${s.delta.toFixed(2)} ppm`,
+          : [`δH ${(this.hoverLine ? this.hoverLine.delta : s.delta).toFixed(3)} ppm`,
              `${s.integral}H · ${s.multiplet}${s.labile ? (I ? I.t(' · 活泼氢*') : ' · 活泼氢*') : ''}`,
+             this.hoverLine && this.hoverLine.js.length
+               ? `J = ${this.hoverLine.js.map((j) => j.toFixed(1)).join(', ')} Hz`
+               : tp('无裂分', {}),
              tp('库匹配 {n} 条 · 证据强度 {c} · σ=±{s}', { n: s.ncs, c: (I ? I.t(s.confidence) : s.confidence), s: s.std })];
         tooltip(ctx, W, this._mouse.px, this._mouse.py, lines);
       }
