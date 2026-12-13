@@ -24,6 +24,12 @@ number of records behind the value, σ, and an evidence-strength tier (high / me
 computed from level and record count). Students can ask what a number rests on instead of
 accepting it.
 
+Cross-spectrum assignment links the views: clicking a cross-peak in HSQC, HMBC or COSY highlights the
+matching ¹H and ¹³C signals, names the atoms involved and explains what the correlation means. In the
+reverse direction, any candidate can be compared with the measured spectrum: predicted curve and
+picked peaks are drawn on one axis, every signal gets a Δδ, peaks that appear on only one side are
+marked, and students can record why they think the deviation arises.
+
 Multiplets are drawn, not just labelled: ¹H signals are split by the coupling constants
 estimated from the connection table (³J and ⁴J), sub-peak heights follow Pascal's triangle,
 and the resulting pattern is labelled d, dd, dt, td and so on. Every J value in the peak

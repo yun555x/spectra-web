@@ -413,6 +413,26 @@ footer { padding: 18px 24px 28px; font-size: 12px; color: var(--muted); text-ali
 .legend .lg { display: inline-block; width: 18px; height: 2px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
 .legend .lg-spec { background: var(--peak); }
 .legend .lg-int { background: var(--accent-strong); }
+
+/* cross-spectrum assignment + predicted/measured comparison */
+.cross-assign { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--head); padding: 12px 14px; }
+.cross-assign[hidden], .compare-box[hidden] { display: none; }
+.ca-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+.ca-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.ca-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; flex-wrap: wrap; }
+.ca-k { font-family: "JetBrains Mono", Consolas, monospace; color: var(--ink-soft); width: 34px; }
+.ca-v { font-family: "JetBrains Mono", Consolas, monospace; font-weight: 600; color: var(--navy-900); width: 84px; }
+.ca-a { color: var(--ink-soft); flex: 1; min-width: 160px; }
+.compare-box { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.compare-box h3 { margin-bottom: 10px; }
+.cand-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.legend .lg-obs { background: #2563eb; }
+.lg-mark { color: var(--ink-soft); font-size: 12px; }
+.cmp-note { width: 100%; min-width: 150px; padding: 4px 6px; font-size: 12px; }
+td.ok { color: var(--ok); }
+td.bad { color: var(--bad); }
+
+table.no-upper th { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
 </style>
 </head>
 <body>
@@ -565,6 +585,8 @@ footer { padding: 18px 24px 28px; font-size: 12px; color: var(--muted); text-ali
     <div class="tab-page" id="page-assign" hidden>
       <div id="assignPanel"></div>
     </div>
+
+    <div id="crossAssign" class="cross-assign" hidden></div>
   </section>
 </main>
 
@@ -616,6 +638,7 @@ footer { padding: 18px 24px 28px; font-size: 12px; color: var(--muted); text-ali
       <button id="saveReverse" class="secondary small">☁ 保存本次解析到云端</button>
     </div>
     <div id="matchResult"></div>
+    <div id="compareBox" class="compare-box" hidden></div>
     <p class="footnote">
       本模块是<b>库检索</b>，不是从头解析结构：它把输入的峰位与内置化合物库的 HOSE 预测谱逐一比对后排序。
       若真实化合物不在库中，排名第一的也必然是错的 —— 匹配结论会明确提示这一点。

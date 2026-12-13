@@ -424,15 +424,18 @@ function renderAll(data) {
   });
   state.specs.hsqc = new SV.Spec2D(fitCanvas($('canvas-hsqc'), 540), {
     points: data.hsqc, h1, c13, mode: 'HSQC', hRange, cRange, color: '#d0342c',
+    onClick: (p) => crossAssign('HSQC', p),
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
   state.specs.hmbc = new SV.Spec2D(fitCanvas($('canvas-hmbc'), 540), {
     points: data.hmbc, h1, c13, mode: 'HMBC', hRange, cRange, color: '#d0342c',
+    onClick: (p) => crossAssign('HMBC', p),
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
   state.specs.cosy = new SV.Spec2D(fitCanvas($('canvas-cosy'), 540), {
     points: data.cosy, h1, c13, mode: 'COSY',
     hRange: hRange.slice(), cRange: hRange.slice(), color: '#d0342c',
+    onClick: (p) => crossAssign('COSY', p),
     formula: data.formula, frequency: A.frequency, solvent: A.solvent,
   });
 
@@ -520,6 +523,159 @@ function applyJList(sig, list) {
     return { J, n: b.n, kind: b.kind, partnerDelta: b.partnerDelta };
   });
   sig.multiplet = multipletFromCouplings(sig.couplings);
+}
+
+/* ================= 跨谱图归属：二维交叉峰 → 一维峰 → 原子 ================= */
+function crossAssign(mode, pt) {
+  const box = $('crossAssign');
+  if (!box || !pt) return;
+  const data = state.result || {};
+  const h1 = data.h1 || [], c13 = data.c13 || [];
+  const near = (arr, d) => arr.reduce((b, s) => (!b || Math.abs(s.delta - d) < Math.abs(b.delta - d) ? s : b), null);
+  const hs = near(h1, pt.x);
+  const cs = mode === 'COSY' ? near(h1, pt.y) : near(c13, pt.y);
+
+  if (state.specs.h1) { state.specs.h1.activePeak = hs || null; state.specs.h1.draw(); }
+  if (mode !== 'COSY' && state.specs.c13) { state.specs.c13.activePeak = cs || null; state.specs.c13.draw(); }
+  highlightRow('table-h1', hs ? hs.delta : null);
+  if (mode !== 'COSY') highlightRow('table-c13', cs ? cs.delta : null);
+
+  const meaning = mode === 'HSQC' ? t('¹JCH：氢与该碳直接相连')
+    : mode === 'HMBC' ? tp('²J/³JCH：相隔 {b} 键的远程相关', { b: pt.bonds || '2–3' })
+    : t('³JHH：两个氢之间存在耦合');
+  const hIdx = hs ? h1.indexOf(hs) + 1 : null;
+  const cIdx = (mode !== 'COSY' && cs) ? c13.indexOf(cs) + 1 : null;
+
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="ca-head"><span class="badge">${mode}</span><b>${t('跨谱图归属')}</b><span class="hint">${meaning}</span></div>
+    <div class="ca-rows">
+      <div class="ca-row">
+        <span class="ca-k">δH</span>
+        <span class="ca-v">${pt.x.toFixed(2)} ppm</span>
+        <span class="ca-a">${hs ? tp('¹H 峰 H-{i} · 原子 {a}', { i: hIdx, a: hs.atomIDs.join(', ') }) : t('¹H 谱中无对应峰')}</span>
+        ${hs ? `<button class="secondary small" data-goto="h1" data-d="${hs.delta}">${t('在 ¹H 谱中查看')}</button>` : ''}
+      </div>
+      <div class="ca-row">
+        <span class="ca-k">${mode === 'COSY' ? 'δH′' : 'δC'}</span>
+        <span class="ca-v">${pt.y.toFixed(mode === 'COSY' ? 2 : 1)} ppm</span>
+        <span class="ca-a">${cs ? (mode === 'COSY'
+          ? tp('¹H 峰 H-{i} · 原子 {a}', { i: h1.indexOf(cs) + 1, a: cs.atomIDs.join(', ') })
+          : tp('¹³C 峰 C-{i} · 原子 {a}', { i: cIdx, a: cs.atomIDs.join(', ') })) : t('无对应峰')}</span>
+        ${cs ? `<button class="secondary small" data-goto="${mode === 'COSY' ? 'h1' : 'c13'}" data-d="${cs.delta}">${t(mode === 'COSY' ? '在 ¹H 谱中查看' : '在 ¹³C 谱中查看')}</button>` : ''}
+      </div>
+    </div>
+    <p class="hint">${t('二维相关峰由连接表拓扑推导，不含强度信息；它是教学示意，不等同于实测二维谱。')}</p>`;
+  scan(box);
+
+  box.querySelectorAll('[data-goto]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const tab = document.querySelector(`.tab[data-tab="${b.dataset.goto}"]`);
+      if (tab) tab.click();
+      const spec = b.dataset.goto === 'h1' ? state.specs.h1 : state.specs.c13;
+      if (spec) spec.focusOn(+b.dataset.d);
+    });
+  });
+}
+
+/* ================= 预测谱 vs 实测谱对比 ================= */
+const CMP_TOL = 0.25;
+
+async function showCompare(smiles) {
+  const box = $('compareBox');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = `<p class="status">${t('正在生成该结构的预测谱…')}</p>`;
+  try {
+    const r = await fetch('/api/predict', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ smiles }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'predict failed');
+
+    const pred = (data.h1 || []).map((s) => ({ ...s }));
+    const obs = (state.peaks || []).map((p) => ({ delta: p.delta, integral: p.integral || 1 }));
+
+    // 一对一最近邻匹配（容差 CMP_TOL ppm）
+    const usedO = new Set();
+    const rows = [];
+    for (const p of pred) {
+      let bi = -1, bd = CMP_TOL + 1e-9;
+      obs.forEach((o, i) => {
+        if (usedO.has(i)) return;
+        const d = Math.abs(o.delta - p.delta);
+        if (d < bd) { bd = d; bi = i; }
+      });
+      if (bi >= 0) {
+        usedO.add(bi);
+        obs[bi].status = 'match';
+        p._cmp = 'match';
+        rows.push({ kind: 'match', pred: p, obs: obs[bi], dd: obs[bi].delta - p.delta });
+      } else {
+        p._cmp = 'pred-only';
+        rows.push({ kind: 'pred-only', pred: p });
+      }
+    }
+    obs.forEach((o, i) => { if (!usedO.has(i)) { o.status = 'obs-only'; rows.push({ kind: 'obs-only', obs: o }); } });
+    rows.sort((a, b) => (b.pred ? b.pred.delta : b.obs.delta) - (a.pred ? a.pred.delta : a.obs.delta));
+
+    const noteKey = 'spectra.notes.' + smiles;
+    const notes = (() => { try { return JSON.parse(localStorage.getItem(noteKey) || '{}'); } catch { return {}; } })();
+    const rowKey = (r) => (r.pred ? 'p' + r.pred.delta.toFixed(2) : 'o' + r.obs.delta.toFixed(2));
+
+    box.innerHTML = `
+      <h3>${t('预测谱与实测谱对比')}</h3>
+      <div class="legend">
+        <span><i class="lg lg-spec"></i>${t('预测（经验库）')}</span>
+        <span><i class="lg lg-obs"></i>${t('实测（拾峰结果）')}</span>
+        <span class="lg-mark">▲ ${t('仅实测')}</span>
+        <span class="lg-mark">▼ ${t('仅预测')}</span>
+      </div>
+      <div class="canvas-wrap"><canvas id="compareCanvas"></canvas></div>
+      <table class="no-upper">
+        <tr><th>${t('信号')}</th><th>${t('预测')} δ (ppm)</th><th>${t('实测')} δ (ppm)</th><th>Δδ (ppm)</th>
+            <th>${t('多重度 / J (预测)')}</th><th>${t('状态')}</th><th>${t('偏差原因（我的解释）')}</th></tr>
+        ${rows.map((r) => {
+          const k = rowKey(r);
+          const jTxt = r.pred && r.pred.couplings && r.pred.couplings.length
+            ? r.pred.couplings.map((c) => c.J.toFixed(1)).join(', ') : '—';
+          const status = r.kind === 'match' ? `<span class="verdict ok">${t('匹配')}</span>`
+            : r.kind === 'pred-only' ? `<span class="verdict mid">${t('仅预测')}</span>`
+            : `<span class="verdict low">${t('仅实测')}</span>`;
+          return `<tr>
+            <td>${r.pred ? 'H-' + (pred.indexOf(r.pred) + 1) : '—'}</td>
+            <td><b>${r.pred ? r.pred.delta.toFixed(2) : '—'}</b></td>
+            <td><b>${r.obs ? r.obs.delta.toFixed(2) : '—'}</b></td>
+            <td class="${r.kind === 'match' ? (Math.abs(r.dd) > 0.15 ? 'bad' : 'ok') : ''}">${r.kind === 'match' ? r.dd.toFixed(2) : '—'}</td>
+            <td>${r.pred ? r.pred.multiplet + ' / ' + jTxt : '—'}</td>
+            <td>${status}</td>
+            <td><input class="cmp-note" data-k="${k}" value="${(notes[k] || '').replace(/"/g, '&quot;')}"
+                 placeholder="${t('如：溶剂峰 / 检出限 / 预测偏差')}"></td>
+          </tr>`;
+        }).join('')}
+      </table>
+      <p class="note">${t('匹配容差 0.25 ppm。「仅预测」可能是检出限、弱相关或模型局限；「仅实测」可能是杂质、溶剂或库外结构。预测是可被实验检验的假设，不是答案。')}</p>`;
+    scan(box);
+
+    const A = state.annot;
+    state.specs.compare = new SV.Spec1D(fitCanvas($('compareCanvas'), 360), {
+      signals: pred, isCarbon: false,
+      formula: data.formula, frequency: A.frequency, solvent: A.solvent,
+      showDeltaLabels: true, showIntegral: false,
+      note: t('预测谱（经验库推算，非实测）'),
+      observed: obs,
+    });
+
+    box.querySelectorAll('.cmp-note').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        notes[inp.dataset.k] = inp.value;
+        try { localStorage.setItem(noteKey, JSON.stringify(notes)); } catch { /* 忽略 */ }
+      });
+    });
+  } catch (e) {
+    box.innerHTML = `<p class="status error">${t('生成失败')}：${e.message}</p>`;
+  }
 }
 
 function renderH1Table(h1) {
@@ -1248,13 +1404,19 @@ function renderMatchResult(d) {
                 </tr>`).join('')}
               </table>
               <p class="note">${tp('未匹配观测峰 {a} 个 · 未匹配预测包络 {b} 个', { a: c.unmatchedObserved, b: c.unmatchedPredicted })}</p>
-              <button class="secondary small" data-use="${encodeURIComponent(c.smiles)}">载入此结构 → 预测谱图</button>
+              <div class="cand-actions">
+                <button class="secondary small" data-use="${encodeURIComponent(c.smiles)}">载入此结构 → 预测谱图</button>
+                <button class="primary small" data-cmp="${encodeURIComponent(c.smiles)}">与实测谱对比</button>
+              </div>
             </div>
           </div>
         </div>`).join('')}
     </div>`;
   scan(box);
 
+  box.querySelectorAll('[data-cmp]').forEach((btn) => {
+    btn.addEventListener('click', () => showCompare(decodeURIComponent(btn.dataset.cmp)));
+  });
   box.querySelectorAll('[data-use]').forEach((btn) => {
     btn.addEventListener('click', () => {
       $('smilesInput').value = decodeURIComponent(btn.dataset.use);

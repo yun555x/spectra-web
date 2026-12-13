@@ -398,6 +398,38 @@ const SV = (() => {
         }
         ctx.stroke();
 
+        // ---------- 实测峰叠加（预测 vs 实测对比） ----------
+        if (o.observed && o.observed.length) {
+          const maxInt = Math.max(...o.observed.map((p) => p.integral || 1), 1);
+          const idxOf = (ppm) => Math.max(0, Math.min(N - 1, Math.round((ppm - lo) / dx)));
+          const topY = (ppm) => specBaseY - (curve[idxOf(ppm)] / cmax) * specH;
+
+          ctx.strokeStyle = '#2563eb';
+          ctx.lineWidth = 2;
+          for (const ob of o.observed) {
+            const x = x2px(ob.delta);
+            if (x < mL || x > W - mR) continue;
+            const h = specH * 0.82 * ((ob.integral || 1) / maxInt);
+            ctx.beginPath(); ctx.moveTo(x, specBaseY); ctx.lineTo(x, specBaseY - h); ctx.stroke();
+            if (ob.status === 'obs-only') {              // ▲ 仅实测
+              ctx.fillStyle = '#2563eb';
+              ctx.beginPath();
+              ctx.moveTo(x, specBaseY - h - 12); ctx.lineTo(x - 5, specBaseY - h - 4); ctx.lineTo(x + 5, specBaseY - h - 4);
+              ctx.closePath(); ctx.fill();
+            }
+          }
+          ctx.fillStyle = PEAK;
+          for (const sg of sorted) {                     // ▼ 仅预测
+            if (sg._cmp !== 'pred-only') continue;
+            const x = x2px(sg.delta);
+            if (x < mL || x > W - mR) continue;
+            const y = topY(sg.delta);
+            ctx.beginPath();
+            ctx.moveTo(x, y + 14); ctx.lineTo(x - 5, y + 6); ctx.lineTo(x + 5, y + 6);
+            ctx.closePath(); ctx.fill();
+          }
+        }
+
         // 峰位标注（按需）
         if (labels) {
           ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
@@ -490,7 +522,44 @@ const SV = (() => {
       this.all = (opts.points || []).slice();
       this.view = null;
       this._mouse = null;
+      this.hoverPoint = null;
+      this.activePoint = null;
       this._bind();
+      // 每次重绘后补画选中标记
+      const draw0 = this.draw.bind(this);
+      this.draw = () => { draw0(); this._markers(); };
+    }
+
+    _m() { return { mL: this._mL || 46, mT: this._mT || 60, W: this._plotW || 100, H: this._plotH || 100 }; }
+    _h2px(v) { const r = this.ranges, m = this._m(); return m.mL + ((r.h[1] - v) / (r.h[1] - r.h[0])) * m.W; }
+    _c2px(v) { const r = this.ranges, m = this._m(); return m.mT + ((v - r.c[0]) / (r.c[1] - r.c[0])) * m.H; }
+
+    /** 屏幕坐标附近最近的交叉峰 */
+    nearest(px, py, radius = 12) {
+      let best = null, bd = radius * radius;
+      for (const p of this.all) {
+        const dx = this._h2px(p.x) - px, dy = this._c2px(p.y) - py;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = p; }
+      }
+      return best;
+    }
+
+    /** 外部高亮某个交叉峰（峰表或归属面板联动用） */
+    highlight(point) { this.activePoint = point || null; this.draw(); }
+
+    _markers() {
+      if (!this.canvas) return;
+      const ctx = this.canvas.getContext('2d');
+      const ring = (p, color, r) => {
+        const x = this._h2px(p.x), y = this._c2px(p.y);
+        ctx.save();
+        ctx.strokeStyle = color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      };
+      if (this.activePoint) ring(this.activePoint, HILITE, 9);
+      if (this.hoverPoint) ring(this.hoverPoint, PEAK, 7);
     }
 
     get ranges() {
@@ -544,6 +613,32 @@ const SV = (() => {
       });
       c.addEventListener('mouseleave', () => { this._mouse = null; this.draw(); });
       c.addEventListener('dblclick', () => this.reset());
+
+      c.addEventListener('mousemove', (e) => {
+        const rect = c.getBoundingClientRect();
+        const p = this.nearest(e.clientX - rect.left, e.clientY - rect.top);
+        if (p !== this.hoverPoint) {
+          this.hoverPoint = p;
+          if (this.opts.onHover) this.opts.onHover(p);
+          this.draw();
+        }
+      });
+      c.addEventListener('mouseleave', () => {
+        if (this.hoverPoint) {
+          this.hoverPoint = null;
+          if (this.opts.onHover) this.opts.onHover(null);
+          this.draw();
+        }
+      });
+      c.addEventListener('click', (e) => {
+        const rect = c.getBoundingClientRect();
+        const p = this.nearest(e.clientX - rect.left, e.clientY - rect.top);
+        if (p) {
+          this.activePoint = p;
+          if (this.opts.onClick) this.opts.onClick(p);
+          this.draw();
+        }
+      });
     }
 
     draw() {
