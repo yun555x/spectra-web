@@ -30,6 +30,12 @@ reverse direction, any candidate can be compared with the measured spectrum: pre
 picked peaks are drawn on one axis, every signal gets a Δδ, peaks that appear on only one side are
 marked, and students can record why they think the deviation arises.
 
+The reverse search says when it does not know. The result shows the score gap between the first and
+second candidate, marks a result as *no reliable match* when the top score is low or too close to the
+runner-up, and offers an explicit **None of the candidates** choice. Choosing it dims the ranking and
+opens a short worksheet (molecular formula, IR bands, MS fragments, conclusion) so students continue
+with other evidence instead of accepting the closest hit.
+
 Multiplets are drawn, not just labelled: ¹H signals are split by the coupling constants
 estimated from the connection table (³J and ⁴J), sub-peak heights follow Pascal's triangle,
 and the resulting pattern is labelled d, dd, dt, td and so on. Every J value in the peak

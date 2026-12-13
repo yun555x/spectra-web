@@ -1373,11 +1373,37 @@ $('matchBtn').addEventListener('click', async () => {
 function renderMatchResult(d) {
   const box = $('matchResult');
   const best = d.candidates[0]?.score || 0;
+  const gap = d.candidates.length > 1 ? (d.candidates[0].score - d.candidates[1].score) : 99;
   box.innerHTML = `
     <div class="verdict ${best >= 85 ? 'ok' : best >= 60 ? 'mid' : 'low'}">
       <b>匹配结论：</b>${LZ(d.verdict, d.verdictEn)}
     </div>
     <p class="note">${tp('打分参数：¹H 容差 {a} ppm · ¹³C 容差 {b} ppm · 预测峰包络合并阈值 {c} ppm', { a: d.tolerance.h1, b: d.tolerance.c13, c: d.clusterThreshold.h1 })}</p>
+    <div class="reliability">
+      ${d.candidates.length > 1 ? `<span class="gap">${tp('得分差 #1 − #2：{g} 分', { g: gap.toFixed(1) })}</span>` : ''}
+      ${best < 60 ? `<span class="verdict low">${t('无可靠匹配')}</span>` : ''}
+      ${(best < 60 || gap < 5) ? `<span class="hint">${t('最高分不足或与第二名过于接近时，第一名不可采信：真实结构可能不在内置库中。')}</span>` : ''}
+    </div>
+    <div class="oom-bar">
+      <button id="noneOfCandidates" class="secondary">${t('以上候选都不是')}</button>
+      <span class="hint">${t('如果都不像，就不要硬选一个 —— 库检索只能给出“最像”的结构。')}</span>
+    </div>
+    <div id="oomPanel" class="oom-panel" hidden>
+      <h3>${t('库外结构判定')}</h3>
+      <p class="hint">${t('没有候选被接受。库内检索只能给出最像的结构；若真实化合物不在库中，第一名必然是错的。')}</p>
+      <div class="oom-grid">
+        <label>${t('分子式')}<input type="text" id="oomFormula" placeholder="C9H8O4" spellcheck="false"></label>
+        <label>${t('红外特征峰 (cm⁻¹)')}<input type="text" id="oomIR" placeholder="${t('如 1715, 1600, 1250')}" spellcheck="false"></label>
+        <label>${t('质谱 m/z')}<input type="text" id="oomMS" placeholder="${t('如 180, 138, 43')}" spellcheck="false"></label>
+      </div>
+      <label class="oom-note">${t('我的推断')}
+        <textarea id="oomNote" rows="3" placeholder="${t('结合分子式、红外与质谱，说明你认为的结构或下一步实验')}"></textarea>
+      </label>
+      <div class="cand-actions">
+        <button id="oomSave" class="primary small">${t('记录此结论')}</button>
+        <span id="oomStatus" class="status"></span>
+      </div>
+    </div>
     <div class="candidates">
       ${d.candidates.map((c, i) => `
         <div class="candidate ${i === 0 ? 'first' : ''}">
@@ -1413,6 +1439,40 @@ function renderMatchResult(d) {
         </div>`).join('')}
     </div>`;
   scan(box);
+
+  // ---- 库外结构判定 ----
+  const noneBtn = $('noneOfCandidates'), panel = $('oomPanel');
+  if (noneBtn && panel) {
+    noneBtn.addEventListener('click', () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      noneBtn.classList.toggle('active', open);
+      const list = box.querySelector('.candidates');
+      if (list) list.classList.toggle('rejected', open);
+      if (open) {
+        state.oom = state.oom || { accepted: false };
+        const f = $('matchFormula');
+        if (f && !$('oomFormula').value) $('oomFormula').value = f.value.trim();
+      } else {
+        state.oom = null;
+      }
+    });
+  }
+  const oomSave = $('oomSave');
+  if (oomSave) {
+    oomSave.addEventListener('click', () => {
+      state.oom = {
+        accepted: false,
+        formula: $('oomFormula').value.trim(),
+        ir: $('oomIR').value.trim(),
+        ms: $('oomMS').value.trim(),
+        note: $('oomNote').value.trim(),
+        ts: new Date().toISOString(),
+      };
+      try { localStorage.setItem('spectra.oom.last', JSON.stringify(state.oom)); } catch { /* 忽略 */ }
+      $('oomStatus').textContent = t('已记录在本机；保存到云端时会一并带上。');
+    });
+  }
 
   box.querySelectorAll('[data-cmp]').forEach((btn) => {
     btn.addEventListener('click', () => showCompare(decodeURIComponent(btn.dataset.cmp)));
@@ -1456,12 +1516,17 @@ $('saveReverse').addEventListener('click', () => {
   const best = state.lastMatch?.candidates?.[0];
   window.SpectraCloud?.saveRecord({
     kind: 'reverse',
-    title: best ? `${best.cn || best.name}（${best.formula}）` : tp('{n} 个峰的谱图解析', { n: state.peaks.length }),
+    title: state.oom ? tp('库外结构：{n} 个峰的谱图解析', { n: state.peaks.length })
+      : best ? `${best.cn || best.name}（${best.formula}）` : tp('{n} 个峰的谱图解析', { n: state.peaks.length }),
     smiles: best?.smiles || null,
     formula: $('matchFormula').value.trim() || best?.formula || null,
     source: 'spectrum',
     summary: tp('{n} 个观测峰', { n: state.peaks.length }) + (best ? tp(' · 最佳匹配 {s} 分', { s: best.score }) : ''),
-    payload: { peaks: state.peaks, formula: $('matchFormula').value.trim(), top: state.lastMatch?.candidates?.[0] || null },
+    payload: {
+      peaks: state.peaks, formula: $('matchFormula').value.trim(),
+      top: state.oom ? null : (state.lastMatch?.candidates?.[0] || null),
+      oom: state.oom || null,
+    },
     file: state.lastSpecFile,
   });
 });

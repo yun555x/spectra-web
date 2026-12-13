@@ -425,3 +425,18 @@ td.ok { color: var(--ok); }
 td.bad { color: var(--bad); }
 
 table.no-upper th { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+
+/* out-of-library detection */
+.reliability { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; font-size: 12.5px; }
+.reliability .gap { font-family: "JetBrains Mono", Consolas, monospace; color: var(--ink-soft); }
+.oom-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; }
+.oom-bar button.active { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.candidates.rejected { opacity: 0.55; }
+.oom-panel { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--head); padding: 14px 16px; }
+.oom-panel[hidden] { display: none; }
+.oom-panel h3 { margin-bottom: 6px; }
+.oom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+.oom-grid label, .oom-note { display: block; font-size: 12.5px; color: var(--ink-soft); }
+.oom-grid input, .oom-note textarea { margin-top: 4px; }
+.oom-note textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-family: inherit; resize: vertical; }
+.oom-note textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(14,116,144,0.12); }

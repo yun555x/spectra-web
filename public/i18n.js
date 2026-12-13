@@ -56,6 +56,25 @@ window.I18N = (() => {
     '耦合常数 J (Hz)': 'Coupling J (Hz)',
     '正向预测': 'Forward prediction',
     '跨谱图归属': 'Cross-spectrum assignment',
+    '无可靠匹配': 'No reliable match',
+    '最高分不足或与第二名过于接近时，第一名不可采信：真实结构可能不在内置库中。':
+      'When the top score is low or too close to the runner-up, the first hit must not be trusted: the true structure may not be in the built-in library.',
+    '以上候选都不是': 'None of the candidates',
+    '如果都不像，就不要硬选一个 —— 库检索只能给出“最像”的结构。':
+      'If none of them fits, do not force a choice — a library search can only return the closest structure.',
+    '库外结构判定': 'Out-of-library structure',
+    '没有候选被接受。库内检索只能给出最像的结构；若真实化合物不在库中，第一名必然是错的。':
+      'No candidate was accepted. A library search only returns the closest structure; if the true compound is absent, the top hit is necessarily wrong.',
+    '分子式': 'Molecular formula',
+    '红外特征峰 (cm⁻¹)': 'IR bands (cm⁻¹)',
+    '质谱 m/z': 'MS m/z',
+    '我的推断': 'My conclusion',
+    '如 1715, 1600, 1250': 'e.g. 1715, 1600, 1250',
+    '如 180, 138, 43': 'e.g. 180, 138, 43',
+    '结合分子式、红外与质谱，说明你认为的结构或下一步实验':
+      'Using the formula, IR and MS, state the structure you propose or the next experiment',
+    '记录此结论': 'Save this conclusion',
+    '已记录在本机；保存到云端时会一并带上。': 'Saved locally; it is included when you save the record to the cloud.',
     '¹JCH：氢与该碳直接相连': '¹JCH: this hydrogen is directly bonded to this carbon',
     '³JHH：两个氢之间存在耦合': '³JHH: these two hydrogens couple to each other',
     '¹H 谱中无对应峰': 'no matching ¹H signal',
@@ -452,6 +471,8 @@ window.I18N = (() => {
 
   // 含变量的句子：用 {name} 占位，运行时由 tp() 填值
   const PATTERNS = {
+    '得分差 #1 − #2：{g} 分': 'Score gap #1 − #2: {g} points',
+    '库外结构：{n} 个峰的谱图解析': 'Out-of-library: analysis of {n} peaks',
     '²J/³JCH：相隔 {b} 键的远程相关': '²J/³JCH: long-range correlation across {b} bonds',
     '¹H 峰 H-{i} · 原子 {a}': '¹H signal H-{i} · atoms {a}',
     '¹³C 峰 C-{i} · 原子 {a}': '¹³C signal C-{i} · atoms {a}',
