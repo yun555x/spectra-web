@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Spectra-Web · NMR Workbench</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%A7%AA%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M2 16h3l2-9 3 14 3-18 3 13 2-6h4'/></svg>">
 <style>
 /* Spectra-Web - scientific SaaS palette: navy / blue-grey / white, teal accent */
 :root {
@@ -46,68 +46,72 @@ body {
 
 /* ============================ top bar ============================ */
 header {
-  background: var(--navy-900);
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
   padding: 0 24px;
   height: 56px;
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
   z-index: 30;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 header h1 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  color: var(--navy-900);
   display: flex;
   align-items: center;
   gap: 8px;
   white-space: nowrap;
 }
-header h1 .brand-mark {
-  width: 22px; height: 22px; border-radius: 6px;
-  background: linear-gradient(135deg, #22d3ee, #0e7490);
-  display: inline-block;
-}
+header h1 svg { width: 22px; height: 22px; flex: none; }
 .subtitle { display: none; }
 
-.modes { display: flex; gap: 4px; align-items: center; margin-left: 8px; }
+.modes { display: flex; gap: 2px; align-items: center; margin-left: 6px; }
 .mode {
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--ink-soft);
   border-radius: 8px;
-  padding: 7px 14px;
+  padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-.mode:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
-.mode.active { background: #fff; color: var(--navy-900); font-weight: 600; }
+.mode:hover { background: #f1f5f9; color: var(--navy-900); }
+.mode.active { background: #e8f1fb; color: #1d4ed8; font-weight: 600; }
+
+.online-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-left: auto;
+  font-size: 12px; font-weight: 500; color: var(--ok);
+}
+.online-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.online-chip.off { color: var(--muted); }
+.online-chip.off .dot { background: var(--muted); }
 
 .lang-toggle {
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: transparent;
-  color: #fff;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
   border-radius: 8px;
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  margin-left: auto;
 }
-.lang-toggle:hover { background: rgba(255, 255, 255, 0.12); }
+.lang-toggle:hover { background: #f8fafc; color: var(--navy-900); }
 
-.user-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(255,255,255,0.8); }
+.user-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-soft); }
 .user-bar button, .user-bar button.secondary {
-  border-color: rgba(255,255,255,0.28); background: transparent; color: #fff;
+  border-color: var(--line); background: #fff; color: var(--ink);
 }
-.user-bar button:hover, .user-bar button.secondary:hover { background: rgba(255,255,255,0.12); }
-.user-bar .who { color: rgba(255,255,255,0.85); }
+.user-bar button:hover, .user-bar button.secondary:hover { background: #f8fafc; }
+.user-bar .who { color: var(--ink-soft); }
 
 /* ============================ layout ============================ */
 main {
@@ -253,7 +257,7 @@ button.example:hover { background: var(--accent-soft); border-color: #a5f3fc; co
 /* ============================ result workspace ============================ */
 .result-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .result-header h2 { margin-bottom: 0; border: none; padding-bottom: 0; }
-.result-header .hint { margin-left: auto; }
+.result-header .hint { flex: 1 1 100%; order: 10; margin-left: 0; font-size: 12px; }
 
 .annot-bar {
   display: flex;
@@ -413,13 +417,14 @@ footer { padding: 18px 24px 28px; font-size: 12px; color: var(--muted); text-ali
 </head>
 <body>
 <header>
-  <h1><span class="brand-mark"></span>🧪 Spectra-Web 波谱分析工作台</h1>
+  <h1><svg viewBox='0 0 24 24' fill='none' stroke='#2563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M2 16h3l2-9 3 14 3-18 3 13 2-6h4'/></svg><span>Spectra-Web · 波谱分析工作台</span></h1>
   <p class="subtitle">结构式截图 → ChemDraw / NMR 谱图预测 ｜ 谱图图片 → 峰位 → 结构反推</p>
   <nav class="modes">
-    <button class="mode active" data-mode="forward">① 结构 → 谱图</button>
-    <button class="mode" data-mode="reverse">② 谱图 → 结构</button>
-    <button class="mode" data-mode="cloud">③ 我的云端记录</button>
-    <button class="mode" data-mode="about">④ 数据来源与方法</button>
+    <button class="mode active" data-mode="forward">正向预测</button>
+    <button class="mode" data-mode="reverse">结构匹配</button>
+    <button class="mode" data-mode="cloud">云端记录</button>
+    <button class="mode" data-mode="about">方法与数据</button>
+    <span id="onlineChip" class="online-chip"><i class="dot"></i><span id="onlineText">在线</span></span>
     <button id="langToggle" class="lang-toggle" title="中文 / English">English</button>
   </nav>
   <div id="userBar" class="user-bar"></div>

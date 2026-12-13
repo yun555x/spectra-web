@@ -1305,3 +1305,17 @@ $('saveReverse').addEventListener('click', () => {
 });
 
 renderPeakTable();
+
+/* 顶部在线状态：探测 /api/health */
+(function pollOnline() {
+  const chip = $('onlineChip'), txt = $('onlineText');
+  if (!chip || !txt) return;
+  fetch('/api/health').then((r) => r.json()).then(() => {
+    chip.classList.remove('off');
+    txt.textContent = t('在线');
+  }).catch(() => {
+    chip.classList.add('off');
+    txt.textContent = t('离线');
+  });
+  setTimeout(pollOnline, 60000);
+})();
