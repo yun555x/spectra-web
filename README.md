@@ -1,4 +1,4 @@
-# Spectra-Web · NMR Workbench
+# Spectra-Web: NMR Platform
 
 **From structure to spectrum and back.** A browser-based, bidirectional NMR workstation for
 undergraduate spectroscopy teaching: structure → predicted ¹H / ¹³C / HSQC / HMBC / COSY

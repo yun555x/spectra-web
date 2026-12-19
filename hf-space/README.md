@@ -12,7 +12,7 @@ short_description: Structure screenshot to SMILES for the Spectra-Web workbench
 # Spectra-Web recognizer
 
 Turns a chemical structure screenshot into a SMILES string. It serves the screenshot-recognition
-channel of the [Spectra-Web NMR Workbench](https://nmr.chemspectra.top) and can be used on its own
+channel of the [Spectra-Web: NMR Platform](https://nmr.chemspectra.top) and can be used on its own
 through the HTTP API below.
 
 - `POST /predict` with `{"image": "<base64 PNG>"}` returns `{"smiles": "...", "confidence": 0.98}`

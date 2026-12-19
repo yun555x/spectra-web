@@ -11,8 +11,8 @@ window.I18N = (() => {
   const DICT = {
     '云端常驻识别服务（魔搭）': 'Cloud recognizer (ModelScope)',
     // ---------------- 页头 / 导航 ----------------
-    'Spectra-Web · 波谱分析工作台': 'Spectra-Web · NMR Workbench',
-    '🧪 Spectra-Web 波谱分析工作台': '🧪 Spectra-Web NMR Workbench',
+    'Spectra-Web · 波谱分析工作台': 'Spectra-Web: NMR Platform',
+    '🧪 Spectra-Web 波谱分析工作台': '🧪 Spectra-Web: NMR Platform',
     '结构式截图 → ChemDraw / NMR 谱图预测 ｜ 谱图图片 → 峰位 → 结构反推':
       'Structure screenshot → ChemDraw / NMR prediction ｜ Spectrum image → peak list → structure',
     '① 结构 → 谱图': '① Structure → Spectra',
@@ -368,7 +368,7 @@ window.I18N = (() => {
     '● 在线': '● Online',
     '○ 未连通': '○ Offline',
     '（暂无共享地址）': '(no shared endpoints)',
-    '波谱分析工作台': 'NMR Workbench',
+    '波谱分析工作台': 'NMR Platform',
     '匿名用户': 'Anonymous',
     '登录 / 注册': 'Sign in / Sign up',
     '退出': 'Sign out',
@@ -639,7 +639,7 @@ window.I18N = (() => {
     const btn = document.getElementById('langToggle');
     if (btn) btn.textContent = lang === 'en' ? '中文' : 'English';
     document.title = lang === 'en'
-      ? 'Spectra-Web · NMR Workbench'
+      ? 'Spectra-Web: NMR Platform'
       : 'Spectra-Web · 波谱分析工作台';
     return lang;
   }
